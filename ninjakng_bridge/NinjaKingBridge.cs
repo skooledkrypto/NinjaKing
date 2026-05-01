@@ -1,0 +1,157 @@
+// NinjaKingBridge.cs
+// NinjaTrader 8 NinjaScript Indicator
+// Data bridge only -- writes candle CSVs for Python to read.
+// No order execution. Paper trading is handled entirely in Python.
+// Live order execution is Sprint 9 (NinjaKingStrategy.cs).
+//
+// Setup in NT8:
+//   1. Copy to Documents\NinjaTrader 8\bin\Custom\Indicators\
+//   2. Compile in NT8 (Tools > Edit NinjaScript > Compile)
+//   3. Apply to MNQ M5 chart
+//   4. Set ShareDir property to C:\Users\conno\NinjaKing\shared
+//
+// Output files (overwritten on each bar close):
+//   shared\candles\m5.csv  -- last 500 M5 bars
+//   shared\candles\h1.csv  -- last 200 H1 bars
+//   shared\candles\h4.csv  -- last 100 H4 bars
+
+#region Using declarations
+using System;
+using System.ComponentModel;
+using System.ComponentModel.DataAnnotations;
+using System.Globalization;
+using System.IO;
+using System.Text;
+using System.Xml.Serialization;
+using NinjaTrader.Cbi;
+using NinjaTrader.Data;
+using NinjaTrader.Gui;
+using NinjaTrader.Gui.Chart;
+using NinjaTrader.NinjaScript;
+using NinjaTrader.NinjaScript.DrawingTools;
+#endregion
+
+namespace NinjaTrader.NinjaScript.Indicators
+{
+    public class NinjaKingBridge : Indicator
+    {
+        private string _m5Path = "";
+        private string _h1Path = "";
+        private string _h4Path = "";
+        private bool   _initialized = false;
+
+        // ------------------------------------------------------------------
+        // STATE MACHINE
+        // ------------------------------------------------------------------
+        protected override void OnStateChange()
+        {
+            if (State == State.SetDefaults)
+            {
+                Name        = "NinjaKingBridge";
+                Description = "NinjaKing data bridge -- streams candle CSVs for Python";
+                IsOverlay   = true;
+                IsAutoScale = false;
+                Calculate   = Calculate.OnBarClose;
+                IsSuspendedWhileInactive = true;
+                ShareDir    = @"C:\Users\conno\NinjaKing\shared";
+            }
+            else if (State == State.Configure)
+            {
+                AddDataSeries(BarsPeriodType.Minute, 60);   // H1 -- BarsInProgress 1
+                AddDataSeries(BarsPeriodType.Minute, 240);  // H4 -- BarsInProgress 2
+            }
+            else if (State == State.DataLoaded)
+            {
+                string root = (ShareDir ?? "").TrimEnd('\\', '/');
+                _m5Path = root + @"\candles\m5.csv";
+                _h1Path = root + @"\candles\h1.csv";
+                _h4Path = root + @"\candles\h4.csv";
+
+                try { Directory.CreateDirectory(root + @"\candles"); }
+                catch (Exception ex) { Print("NinjaKingBridge: mkdir error -- " + ex.Message); }
+
+                _initialized = true;
+                Print("NinjaKingBridge: started -- " + ShareDir);
+            }
+            else if (State == State.Terminated)
+            {
+                _initialized = false;
+                Print("NinjaKingBridge: terminated");
+            }
+        }
+
+        // ------------------------------------------------------------------
+        // BAR UPDATE -- write CSV for whichever series just closed
+        // With Calculate.OnBarClose each series fires exactly once per bar close
+        // ------------------------------------------------------------------
+        protected override void OnBarUpdate()
+        {
+            if (!_initialized) return;
+
+            try
+            {
+                switch (BarsInProgress)
+                {
+                    case 0: WriteCandles(_m5Path, 0, 500); break;
+                    case 1: WriteCandles(_h1Path, 1, 200); break;
+                    case 2: WriteCandles(_h4Path, 2, 100); break;
+                }
+            }
+            catch (Exception ex)
+            {
+                Print("NinjaKingBridge: OnBarUpdate error -- " + ex.Message);
+            }
+        }
+
+        // ------------------------------------------------------------------
+        // CANDLE WRITER
+        // Rewrites the entire CSV on every bar close.
+        // Atomic: writes to .tmp then replaces so Python never reads partial.
+        // Timestamps are in NT8's chart timezone (Eastern for MNQ).
+        // ------------------------------------------------------------------
+        private void WriteCandles(string csvPath, int seriesIdx, int maxBars)
+        {
+            try
+            {
+                int available = CurrentBars[seriesIdx] + 1;
+                int count     = Math.Min(available, maxBars);
+                if (count == 0) return;
+
+                var sb = new StringBuilder(count * 64);
+                sb.Append("timestamp,open,high,low,close,volume\n");
+
+                // oldest to newest: i = count-1 is oldest, i = 0 is most recent
+                for (int i = count - 1; i >= 0; i--)
+                {
+                    sb.AppendFormat(CultureInfo.InvariantCulture,
+                        "{0},{1:F2},{2:F2},{3:F2},{4:F2},{5}\n",
+                        Times[seriesIdx][i].ToString("yyyy-MM-dd HH:mm:ss"),
+                        Opens[seriesIdx][i],
+                        Highs[seriesIdx][i],
+                        Lows[seriesIdx][i],
+                        Closes[seriesIdx][i],
+                        (long)Volumes[seriesIdx][i]);
+                }
+
+                string tmp = csvPath + ".tmp";
+                File.WriteAllText(tmp, sb.ToString(), Encoding.UTF8);
+                if (File.Exists(csvPath))
+                    File.Delete(csvPath);
+                File.Move(tmp, csvPath);
+            }
+            catch (Exception ex)
+            {
+                Print("NinjaKingBridge: WriteCandles error -- " + ex.Message);
+            }
+        }
+
+        // ------------------------------------------------------------------
+        // PROPERTIES
+        // ------------------------------------------------------------------
+        [NinjaScriptProperty]
+        [Display(Name = "Share Dir",
+                 Description = "Full path to NinjaKing shared folder",
+                 Order = 1, GroupName = "NinjaKing")]
+        public string ShareDir { get; set; }
+    }
+}

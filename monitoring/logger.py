@@ -1,0 +1,384 @@
+import os
+import sqlite3
+import logging
+from datetime import datetime
+
+# Module-level logger (Python logger, separate from SQLite trade log)
+log = logging.getLogger("ninjakng.logger")
+
+
+# All table names for schema validation
+REQUIRED_TABLES = [
+    "candles_m5",
+    "candles_h1",
+    "candles_h4",
+    "order_signals",
+    "trades",
+    "account_state",
+    "signals",
+    "daily_stats",
+]
+
+
+def get_connection(db_path):
+    """Open and return a SQLite connection with WAL mode for concurrent access."""
+    conn = sqlite3.connect(db_path, timeout=10)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL")   # Safe for concurrent reads/writes
+    conn.execute("PRAGMA foreign_keys=ON")
+    return conn
+
+
+def init_db(db_path):
+    """
+    Create the SQLite database and all required tables if they do not exist.
+    Safe to call multiple times -- uses CREATE TABLE IF NOT EXISTS.
+    Called at bot startup before any other operations.
+    """
+    os.makedirs(os.path.dirname(db_path), exist_ok=True)
+
+    conn = get_connection(db_path)
+    try:
+        c = conn.cursor()
+
+        # ----------------------------------------------------------
+        # CANDLE DATA (written by NinjaScript NT8 bridge)
+        # ----------------------------------------------------------
+        c.execute("""
+            CREATE TABLE IF NOT EXISTS candles_m5 (
+                id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                timestamp  TEXT    NOT NULL,
+                open       REAL    NOT NULL,
+                high       REAL    NOT NULL,
+                low        REAL    NOT NULL,
+                close      REAL    NOT NULL,
+                volume     INTEGER NOT NULL,
+                created_at TEXT    DEFAULT (datetime('now'))
+            )
+        """)
+
+        c.execute("""
+            CREATE TABLE IF NOT EXISTS candles_h1 (
+                id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                timestamp  TEXT    NOT NULL,
+                open       REAL    NOT NULL,
+                high       REAL    NOT NULL,
+                low        REAL    NOT NULL,
+                close      REAL    NOT NULL,
+                volume     INTEGER NOT NULL,
+                created_at TEXT    DEFAULT (datetime('now'))
+            )
+        """)
+
+        c.execute("""
+            CREATE TABLE IF NOT EXISTS candles_h4 (
+                id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                timestamp  TEXT    NOT NULL,
+                open       REAL    NOT NULL,
+                high       REAL    NOT NULL,
+                low        REAL    NOT NULL,
+                close      REAL    NOT NULL,
+                volume     INTEGER NOT NULL,
+                created_at TEXT    DEFAULT (datetime('now'))
+            )
+        """)
+
+        # ----------------------------------------------------------
+        # ORDER SIGNALS (Python writes, NinjaScript reads and executes)
+        # ----------------------------------------------------------
+        c.execute("""
+            CREATE TABLE IF NOT EXISTS order_signals (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                signal_id   TEXT UNIQUE NOT NULL,
+                instrument  TEXT NOT NULL,
+                direction   TEXT NOT NULL,
+                quantity    INTEGER NOT NULL,
+                entry_price REAL,
+                stop_loss   REAL NOT NULL,
+                tp1         REAL NOT NULL,
+                tp2         REAL NOT NULL,
+                tp3         REAL NOT NULL,
+                status      TEXT NOT NULL DEFAULT 'PENDING',
+                fill_price  REAL,
+                fill_time   TEXT,
+                error_msg   TEXT,
+                created_at  TEXT DEFAULT (datetime('now')),
+                updated_at  TEXT DEFAULT (datetime('now'))
+            )
+        """)
+
+        # ----------------------------------------------------------
+        # TRADE LOG (full trade lifecycle)
+        # ----------------------------------------------------------
+        c.execute("""
+            CREATE TABLE IF NOT EXISTS trades (
+                id               INTEGER PRIMARY KEY AUTOINCREMENT,
+                trade_id         TEXT UNIQUE NOT NULL,
+                signal_id        TEXT,
+                instrument       TEXT NOT NULL,
+                direction        TEXT NOT NULL,
+                quantity         INTEGER NOT NULL,
+                entry_price      REAL NOT NULL,
+                entry_time       TEXT NOT NULL,
+                stop_loss        REAL NOT NULL,
+                tp1              REAL NOT NULL,
+                tp2              REAL NOT NULL,
+                tp3              REAL NOT NULL,
+                exit_price       REAL,
+                exit_time        TEXT,
+                exit_reason      TEXT,
+                pnl_points       REAL,
+                pnl_dollars      REAL,
+                pnl_r            REAL,
+                confluence_score INTEGER,
+                grade            TEXT,
+                ai_decision      TEXT,
+                ai_confidence    REAL,
+                ai_reasoning     TEXT,
+                session          TEXT,
+                pattern_type     TEXT,
+                orb_bonus        INTEGER DEFAULT 0,
+                vwap_distance    REAL,
+                market_regime    TEXT,
+                mffu_daily_loss_at_entry    REAL,
+                mffu_dd_headroom_at_entry   REAL,
+                consistency_ratio_at_entry  REAL,
+                paper_trade      INTEGER DEFAULT 1,
+                status           TEXT NOT NULL DEFAULT 'OPEN',
+                created_at       TEXT DEFAULT (datetime('now')),
+                updated_at       TEXT DEFAULT (datetime('now'))
+            )
+        """)
+
+        # ----------------------------------------------------------
+        # ACCOUNT STATE (written by NinjaKingMonitor NinjaScript)
+        # Also updated by mffu_compliance.py at session end
+        # ----------------------------------------------------------
+        c.execute("""
+            CREATE TABLE IF NOT EXISTS account_state (
+                id                   INTEGER PRIMARY KEY AUTOINCREMENT,
+                account_id           TEXT NOT NULL DEFAULT 'default',
+                balance              REAL NOT NULL,
+                starting_balance     REAL NOT NULL,
+                eod_dd_floor         REAL NOT NULL,
+                daily_pnl            REAL NOT NULL DEFAULT 0.0,
+                eval_total_pnl       REAL NOT NULL DEFAULT 0.0,
+                eval_days_traded     INTEGER NOT NULL DEFAULT 0,
+                eval_profit_target   REAL NOT NULL DEFAULT 3000.0,
+                eval_daily_loss_limit REAL NOT NULL DEFAULT 1000.0,
+                eval_max_dd          REAL NOT NULL DEFAULT 2000.0,
+                consistency_daily_max REAL NOT NULL DEFAULT 0.0,
+                session_date         TEXT NOT NULL,
+                updated_at           TEXT DEFAULT (datetime('now'))
+            )
+        """)
+
+        # ----------------------------------------------------------
+        # SIGNAL LOG (every detected signal, whether traded or not)
+        # ----------------------------------------------------------
+        c.execute("""
+            CREATE TABLE IF NOT EXISTS signals (
+                id               INTEGER PRIMARY KEY AUTOINCREMENT,
+                signal_id        TEXT UNIQUE NOT NULL,
+                timestamp        TEXT NOT NULL,
+                instrument       TEXT NOT NULL,
+                direction        TEXT NOT NULL,
+                confluence_score INTEGER NOT NULL,
+                grade            TEXT NOT NULL,
+                session          TEXT NOT NULL,
+                h4_bias          TEXT,
+                h1_ob_present    INTEGER DEFAULT 0,
+                h1_fvg_present   INTEGER DEFAULT 0,
+                m5_sweep         INTEGER DEFAULT 0,
+                m5_orb_sweep     INTEGER DEFAULT 0,
+                m5_displacement  INTEGER DEFAULT 0,
+                vwap_distance    REAL,
+                atr_value        REAL,
+                ai_decision      TEXT,
+                ai_confidence    REAL,
+                ai_reasoning     TEXT,
+                trade_taken      INTEGER NOT NULL DEFAULT 0,
+                skip_reason      TEXT,
+                created_at       TEXT DEFAULT (datetime('now'))
+            )
+        """)
+
+        # ----------------------------------------------------------
+        # DAILY STATS (session summary written at end of each day)
+        # ----------------------------------------------------------
+        c.execute("""
+            CREATE TABLE IF NOT EXISTS daily_stats (
+                id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+                session_date       TEXT UNIQUE NOT NULL,
+                session_name       TEXT,
+                total_signals      INTEGER NOT NULL DEFAULT 0,
+                aplus_signals      INTEGER NOT NULL DEFAULT 0,
+                trades_taken       INTEGER NOT NULL DEFAULT 0,
+                wins               INTEGER NOT NULL DEFAULT 0,
+                losses             INTEGER NOT NULL DEFAULT 0,
+                breakevens         INTEGER NOT NULL DEFAULT 0,
+                win_rate           REAL,
+                total_pnl_r        REAL NOT NULL DEFAULT 0.0,
+                total_pnl_dollars  REAL NOT NULL DEFAULT 0.0,
+                max_dd_intraday    REAL NOT NULL DEFAULT 0.0,
+                best_trade_r       REAL,
+                worst_trade_r      REAL,
+                session_open       REAL,
+                session_close      REAL,
+                consistency_pct    REAL,
+                created_at         TEXT DEFAULT (datetime('now'))
+            )
+        """)
+
+        # ----------------------------------------------------------
+        # Indexes for common queries
+        # ----------------------------------------------------------
+        c.execute("CREATE INDEX IF NOT EXISTS idx_candles_m5_ts  ON candles_m5(timestamp)")
+        c.execute("CREATE INDEX IF NOT EXISTS idx_candles_h1_ts  ON candles_h1(timestamp)")
+        c.execute("CREATE INDEX IF NOT EXISTS idx_candles_h4_ts  ON candles_h4(timestamp)")
+        c.execute("CREATE INDEX IF NOT EXISTS idx_signals_ts     ON order_signals(status)")
+        c.execute("CREATE INDEX IF NOT EXISTS idx_trades_status  ON trades(status)")
+        c.execute("CREATE INDEX IF NOT EXISTS idx_account_date   ON account_state(session_date)")
+
+        conn.commit()
+        log.info("Database initialised: %s", db_path)
+
+    except Exception as e:
+        log.error("DB init failed: %s", str(e))
+        raise
+    finally:
+        conn.close()
+
+
+def verify_schema(db_path):
+    """
+    Verify all required tables exist.
+    Returns (ok, missing_tables) tuple.
+    """
+    if not os.path.exists(db_path):
+        return False, REQUIRED_TABLES[:]
+
+    try:
+        conn = get_connection(db_path)
+        c = conn.cursor()
+        c.execute("SELECT name FROM sqlite_master WHERE type='table'")
+        existing = {row[0] for row in c.fetchall()}
+        conn.close()
+
+        missing = [t for t in REQUIRED_TABLES if t not in existing]
+        return len(missing) == 0, missing
+
+    except Exception as e:
+        log.error("Schema verification failed: %s", str(e))
+        return False, REQUIRED_TABLES[:]
+
+
+def log_signal(db_path, signal_dict):
+    """Insert a detected signal into the signals table."""
+    try:
+        conn = get_connection(db_path)
+        c = conn.cursor()
+        c.execute("""
+            INSERT OR IGNORE INTO signals (
+                signal_id, timestamp, instrument, direction,
+                confluence_score, grade, session,
+                h4_bias, h1_ob_present, h1_fvg_present,
+                m5_sweep, m5_orb_sweep, m5_displacement,
+                vwap_distance, atr_value,
+                ai_decision, ai_confidence, ai_reasoning,
+                trade_taken, skip_reason
+            ) VALUES (
+                :signal_id, :timestamp, :instrument, :direction,
+                :confluence_score, :grade, :session,
+                :h4_bias, :h1_ob_present, :h1_fvg_present,
+                :m5_sweep, :m5_orb_sweep, :m5_displacement,
+                :vwap_distance, :atr_value,
+                :ai_decision, :ai_confidence, :ai_reasoning,
+                :trade_taken, :skip_reason
+            )
+        """, signal_dict)
+        conn.commit()
+    except Exception as e:
+        log.error("log_signal failed: %s", str(e))
+    finally:
+        conn.close()
+
+
+def log_trade_open(db_path, trade_dict):
+    """Insert a new open trade into the trades table."""
+    try:
+        conn = get_connection(db_path)
+        c = conn.cursor()
+        c.execute("""
+            INSERT OR IGNORE INTO trades (
+                trade_id, signal_id, instrument, direction, quantity,
+                entry_price, entry_time, stop_loss, tp1, tp2, tp3,
+                confluence_score, grade, ai_decision, ai_confidence,
+                ai_reasoning, session, status
+            ) VALUES (
+                :trade_id, :signal_id, :instrument, :direction, :quantity,
+                :entry_price, :entry_time, :stop_loss, :tp1, :tp2, :tp3,
+                :confluence_score, :grade, :ai_decision, :ai_confidence,
+                :ai_reasoning, :session, 'OPEN'
+            )
+        """, trade_dict)
+        conn.commit()
+    except Exception as e:
+        log.error("log_trade_open failed: %s", str(e))
+    finally:
+        conn.close()
+
+
+def log_trade_close(db_path, trade_id, exit_price, exit_time,
+                    exit_reason, pnl_points, pnl_dollars, pnl_r):
+    """Update a trade record with exit details."""
+    try:
+        conn = get_connection(db_path)
+        c = conn.cursor()
+        c.execute("""
+            UPDATE trades
+               SET exit_price  = ?,
+                   exit_time   = ?,
+                   exit_reason = ?,
+                   pnl_points  = ?,
+                   pnl_dollars = ?,
+                   pnl_r       = ?,
+                   status      = 'CLOSED',
+                   updated_at  = datetime('now')
+             WHERE trade_id = ?
+        """, (exit_price, exit_time, exit_reason,
+              pnl_points, pnl_dollars, pnl_r, trade_id))
+        conn.commit()
+    except Exception as e:
+        log.error("log_trade_close failed: %s", str(e))
+    finally:
+        conn.close()
+
+
+def log_daily_stats(db_path, stats_dict):
+    """Upsert daily stats at end of session."""
+    try:
+        conn = get_connection(db_path)
+        c = conn.cursor()
+        c.execute("""
+            INSERT OR REPLACE INTO daily_stats (
+                session_date, session_name,
+                total_signals, aplus_signals, trades_taken,
+                wins, losses, breakevens, win_rate,
+                total_pnl_r, total_pnl_dollars, max_dd_intraday,
+                best_trade_r, worst_trade_r,
+                session_open, session_close, consistency_pct
+            ) VALUES (
+                :session_date, :session_name,
+                :total_signals, :aplus_signals, :trades_taken,
+                :wins, :losses, :breakevens, :win_rate,
+                :total_pnl_r, :total_pnl_dollars, :max_dd_intraday,
+                :best_trade_r, :worst_trade_r,
+                :session_open, :session_close, :consistency_pct
+            )
+        """, stats_dict)
+        conn.commit()
+    except Exception as e:
+        log.error("log_daily_stats failed: %s", str(e))
+    finally:
+        conn.close()

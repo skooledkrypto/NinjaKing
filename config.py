@@ -1,0 +1,173 @@
+import os
+from dotenv import load_dotenv
+
+load_dotenv()
+
+# ==============================================================
+# NinjaKing Configuration
+# AI-Powered MNQ/NQ NASDAQ Futures Trading Bot
+# Owner: Connor Kantar -- skooledkrypto/NinjaKing
+# ==============================================================
+
+# --------------------------------------------------------------
+# MODE -- NEVER SET PAPER_TRADING = False MANUALLY
+# Change to False only during Sprint 9 MFFU evaluation
+# --------------------------------------------------------------
+PAPER_TRADING    = True   # True until Sprint 9 MFFU evaluation
+PROP_FIRM_MODE   = False  # True only when running MFFU evaluation/funded
+
+# --------------------------------------------------------------
+# ACCOUNT
+# --------------------------------------------------------------
+ACCOUNT_BALANCE   = 50000.0  # MFFU evaluation starting balance
+INSTRUMENT        = "MNQ"    # MNQ = Micro E-mini NASDAQ, NQ = full
+ACCOUNT_CURRENCY  = "USD"
+
+# --------------------------------------------------------------
+# CONTRACT SPECS
+# MNQ: $2.00 per point, 0.25 tick size = $0.50 per tick
+# NQ:  $20.00 per point, 0.25 tick size = $5.00 per tick
+# --------------------------------------------------------------
+MNQ_POINT_VALUE  = 2.0    # USD per point
+NQ_POINT_VALUE   = 20.0   # USD per point
+MNQ_TICK_SIZE    = 0.25   # Points per tick
+NQ_TICK_SIZE     = 0.25   # Points per tick
+
+# --------------------------------------------------------------
+# RISK
+# --------------------------------------------------------------
+RISK_PCT             = 0.005  # 0.5% of account per trade
+MAX_CONTRACTS_MNQ    = 15     # MFFU position limit for $50k MNQ
+MAX_CONTRACTS_NQ     = 3      # MFFU position limit for $50k NQ
+MAX_OPEN_POSITIONS   = 3      # Max concurrent open positions
+
+# --------------------------------------------------------------
+# MFFU EVALUATION RULES -- $50k account
+# These match real MFFU rules. Do not change without verification.
+# --------------------------------------------------------------
+MFFU_PROFIT_TARGET        = 3000.0  # $3,000 profit to pass evaluation
+MFFU_DAILY_LOSS_LIMIT     = 1000.0  # MFFU hard rule -- $1,000 max daily loss
+MFFU_DAILY_LOSS_HARD_STOP = 800.0   # Bot stops at $800 (buffer before limit)
+MFFU_MAX_EOD_DD           = 2000.0  # Max EOD trailing drawdown
+MFFU_EOD_DD_HARD_STOP     = 1800.0  # Bot stops when $200 from floor
+MFFU_MIN_TRADING_DAYS     = 10      # Minimum days required to pass
+MFFU_FLAT_CLOSE_HOUR      = 16      # Force flat at 4:00 PM EST
+MFFU_FLAT_CLOSE_MINUTE    = 0
+
+# Target approach -- reduce size when near profit target
+MFFU_TARGET_NEAR_BUFFER   = 200.0   # Slow down within $200 of target
+MFFU_TARGET_NEAR_MULTIPLIER = 0.5   # Half size near target
+
+# --------------------------------------------------------------
+# MFFU CONSISTENCY RULE
+# No single trading day can represent more than 50% of total
+# evaluation profit. MFFU checks this at payout time.
+# Bot enforces proactively to prevent payout denial.
+# --------------------------------------------------------------
+MFFU_CONSISTENCY_MAX_PCT    = 0.50  # Stop trading day at 50% of total
+MFFU_CONSISTENCY_WARN_PCT   = 0.40  # Warn at 40%
+MFFU_CONSISTENCY_REDUCE_PCT = 0.45  # Reduce size at 45%
+# Also cap any single day at 50% of profit target (absolute floor)
+MFFU_CONSISTENCY_ABS_CAP    = MFFU_PROFIT_TARGET * 0.50  # $1,500
+
+# --------------------------------------------------------------
+# SESSIONS (Eastern Time -- handles EST and EDT automatically)
+# --------------------------------------------------------------
+LONDON_OPEN_START   = (3, 0)    # 03:00 ET
+LONDON_OPEN_END     = (5, 0)    # 05:00 ET
+NY_OPEN_START       = (9, 30)   # 09:30 ET (primary kill zone)
+NY_OPEN_END         = (11, 30)  # 11:30 ET
+AFTERNOON_START     = (13, 30)  # 13:30 ET (optional)
+AFTERNOON_END       = (15, 30)  # 15:30 ET
+
+AFTERNOON_SESSION_ENABLED  = True
+AFTERNOON_SIZE_MULTIPLIER  = 0.8  # 80% of normal size
+
+# ORB (Opening Range Breakout)
+# Range is set by the first complete 5-min bar after 09:30 ET
+ORB_RANGE_LOCK_MINUTES_AFTER_OPEN = 5   # Lock at 09:35 ET
+ORB_CUTOFF_MINUTES_AFTER_OPEN     = 45  # ORB sweep must be by 10:15 ET
+
+# VWAP
+VWAP_NEAR_THRESHOLD     = 15   # Points -- entry within 15 pts = +10 confluence
+VWAP_EXTENDED_THRESHOLD = 40   # Points -- entry beyond 40 pts = -10 confluence
+
+# --------------------------------------------------------------
+# CONFLUENCE SCORING
+# --------------------------------------------------------------
+CONFLUENCE_THRESHOLD_NY        = 90   # NY Open and London threshold
+CONFLUENCE_THRESHOLD_AFTERNOON = 93   # Afternoon session -- higher bar
+
+# Grade thresholds
+GRADE_APLUS_MIN  = 90  # A+ -- take the trade
+GRADE_A_MIN      = 80  # A  -- skip (insufficient quality)
+GRADE_B_MIN      = 70  # B  -- skip
+# Below 70 = C, below 0 = F (instant fail)
+
+# Position size by confluence score
+SCORE_SIZE_RULES = [
+    (95, 100, 1.00),   # 95-100: full size
+    (90, 94,  0.80),   # 90-94: 80% size
+]
+
+# --------------------------------------------------------------
+# ATR SETTINGS
+# --------------------------------------------------------------
+ATR_PERIOD           = 14   # ATR period for M5 and H1
+ATR_STOP_MULTIPLIER  = 0.5  # Stop = sweep extreme + (ATR x 0.5)
+ATR_DISPLACEMENT_MIN = 1.0  # Displacement must be >= 1.0 x ATR
+
+# Displacement detection (do not change without backtest validation)
+DISPLACEMENT_BODY_RATIO_MIN  = 0.60  # Body must be 60%+ of candle range
+DISPLACEMENT_CANDLE_COUNT_MIN = 3    # Minimum qualifying candles
+DISPLACEMENT_POINTS_MIN      = 20   # Minimum total move in MNQ points
+
+# Sweep detection
+SWEEP_WICK_MIN_POINTS = 5    # Minimum wick size for sweep (MNQ points)
+SWEEP_WICK_STRONG     = 7    # Strong sweep -- adds +5 confluence bonus
+
+# --------------------------------------------------------------
+# RISK MANAGEMENT
+# --------------------------------------------------------------
+MAX_CONSECUTIVE_LOSSES        = 2   # Pause after 2 losses in a row
+CONSECUTIVE_LOSS_PAUSE_MINUTES = 30  # Minutes to pause
+
+# Breakeven and TP levels (in R multiples)
+BREAKEVEN_TRIGGER_R = 1.0   # Move SL to entry when +1.0R
+TP1_R               = 1.5   # Close 25% at +1.5R
+TP2_R               = 3.0   # Close 50% of remaining at +3.0R
+TP3_R               = 5.0   # Close final 25% at +5.0R
+TP1_CLOSE_PCT       = 0.25  # Close 25% at TP1
+TP2_CLOSE_PCT       = 0.50  # Close 50% of remaining at TP2
+TP3_CLOSE_PCT       = 1.00  # Close all remaining at TP3
+
+# --------------------------------------------------------------
+# AI SETTINGS
+# --------------------------------------------------------------
+CLAUDE_MODEL            = "claude-sonnet-4-6"
+AI_CONFIDENCE_THRESHOLD = 0.80  # GO at 80%+ confidence
+AI_MAX_RETRIES          = 3
+AI_RETRY_DELAY          = 2     # Seconds between retries
+
+# --------------------------------------------------------------
+# DATABASE
+# Base dir is the NinjaKing project root
+# --------------------------------------------------------------
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+DB_PATH  = os.path.join(BASE_DIR, "logs", "ninjakng.db")
+
+# Candle lookback
+CANDLE_LOOKBACK_M5  = 200   # M5 bars to keep in memory
+CANDLE_LOOKBACK_H1  = 100   # H1 bars
+CANDLE_LOOKBACK_H4  = 50    # H4 bars
+
+# --------------------------------------------------------------
+# API KEYS (from .env -- never hardcode here)
+# --------------------------------------------------------------
+ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "")
+
+# --------------------------------------------------------------
+# MONITORING
+# --------------------------------------------------------------
+TRADE_MONITOR_INTERVAL = 5   # Seconds between position checks
+LOG_LEVEL              = "INFO"

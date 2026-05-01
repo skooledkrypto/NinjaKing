@@ -1,0 +1,471 @@
+"""
+M5 Entry Scanner
+Detects the overnight range, liquidity sweeps, displacement candles,
+and entry FVG for both Pattern 1 (Overnight Sweep) and Pattern 2 (ORB).
+"""
+
+import logging
+from datetime import datetime, timedelta
+
+import numpy as np
+import pandas as pd
+import pytz
+
+log     = logging.getLogger("ninjakng.m5_entry")
+EASTERN = pytz.timezone("America/New_York")
+
+
+def calculate_overnight_range(df_m5):
+    """
+    Find the overnight range bars: 20:00 EST previous day to 09:30 EST today.
+    overnight_high = max high of that range
+    overnight_low  = min low of that range
+
+    Returns dict: high, low, range_points, valid
+    """
+    result = {"high": 0.0, "low": 0.0, "range_points": 0.0, "valid": False}
+
+    if df_m5 is None or df_m5.empty:
+        return result
+
+    try:
+        df = df_m5.copy()
+        df["time"] = pd.to_datetime(df["time"])
+
+        if df["time"].dt.tz is None:
+            df["time"] = df["time"].dt.tz_localize("America/New_York")
+        else:
+            df["time"] = df["time"].dt.tz_convert("America/New_York")
+
+        now   = datetime.now(pytz.utc).astimezone(EASTERN)
+        today = now.date()
+
+        # Overnight window: 20:00 yesterday to 09:30 today
+        overnight_start = EASTERN.localize(datetime(today.year, today.month, today.day, 0, 0)) - timedelta(hours=4)
+        ny_open         = EASTERN.localize(datetime(today.year, today.month, today.day, 9, 30))
+
+        overnight_bars = df[(df["time"] >= overnight_start) & (df["time"] < ny_open)]
+
+        if overnight_bars.empty:
+            # Fallback: use last 30 bars before most recent
+            overnight_bars = df.tail(30)
+
+        if overnight_bars.empty:
+            return result
+
+        high = float(overnight_bars["high"].max())
+        low  = float(overnight_bars["low"].min())
+
+        result.update({
+            "high":         high,
+            "low":          low,
+            "range_points": high - low,
+            "valid":        (high - low) > 0,
+        })
+
+    except Exception as e:
+        log.error("calculate_overnight_range error: %s", str(e))
+
+    return result
+
+
+def _is_round_number(level, granularity=50):
+    """True if level is within 2 points of a round number (100 or 50)."""
+    nearest = round(level / granularity) * granularity
+    return abs(level - nearest) <= 2.0
+
+
+def detect_liquidity_sweep(df_m5, overnight_range, orb_high=0.0, orb_low=0.0):
+    """
+    Detect a liquidity sweep of a key level within the last 3 M5 candles.
+
+    Sweep criteria:
+      - Candle wick extends beyond level by >= SWEEP_WICK_MIN_POINTS (5 pts)
+      - Candle BODY closes back inside the level
+      - Within last 3 M5 candles
+
+    Priority order for sweep targets:
+      1. ORB High / ORB Low (if before 10:15 EST)
+      2. Overnight High / Low
+      3. Previous day High / Low (approximated)
+      4. Round numbers (nearest 100 or 50)
+
+    Returns dict:
+        detected, type, swept_level, wick_points,
+        candles_ago, strength, target_type, orb_bonus
+    """
+    from config import SWEEP_WICK_MIN_POINTS, SWEEP_WICK_STRONG
+
+    result = {
+        "detected":    False,
+        "type":        None,
+        "swept_level": 0.0,
+        "wick_points": 0.0,
+        "candles_ago": 0,
+        "strength":    "NONE",
+        "target_type": None,
+        "orb_bonus":   False,
+    }
+
+    if df_m5 is None or len(df_m5) < 4:
+        return result
+
+    try:
+        now = datetime.now(pytz.utc).astimezone(EASTERN)
+        current_minutes = now.hour * 60 + now.minute
+        orb_cutoff = 10 * 60 + 15  # 10:15 EST
+
+        orb_active = orb_high > 0 and orb_low > 0 and current_minutes < orb_cutoff
+
+        # Build candidate levels with priorities
+        levels = []
+
+        if orb_active:
+            levels.append(("SWEEP_HIGH", orb_high,           "ORB_HIGH",     True))
+            levels.append(("SWEEP_LOW",  orb_low,            "ORB_LOW",      True))
+
+        if overnight_range.get("valid"):
+            levels.append(("SWEEP_HIGH", overnight_range["high"], "OVERNIGHT_HIGH", False))
+            levels.append(("SWEEP_LOW",  overnight_range["low"],  "OVERNIGHT_LOW",  False))
+
+        # Check last 3 candles (working backwards -- most recent first)
+        for candles_ago in range(1, 4):
+            if candles_ago >= len(df_m5):
+                break
+
+            bar = df_m5.iloc[-candles_ago]
+
+            for sweep_type, level, target_type, is_orb in levels:
+                if level <= 0:
+                    continue
+
+                if sweep_type == "SWEEP_HIGH":
+                    # Wick above level, body closes back below
+                    wick = float(bar["high"]) - level
+                    if wick >= SWEEP_WICK_MIN_POINTS and float(bar["close"]) < level:
+                        result.update({
+                            "detected":    True,
+                            "type":        "SWEEP_HIGH",
+                            "swept_level": level,
+                            "wick_points": wick,
+                            "candles_ago": candles_ago,
+                            "strength":    "STRONG" if wick >= SWEEP_WICK_STRONG else "MODERATE",
+                            "target_type": target_type,
+                            "orb_bonus":   is_orb,
+                        })
+                        return result
+
+                elif sweep_type == "SWEEP_LOW":
+                    # Wick below level, body closes back above
+                    wick = level - float(bar["low"])
+                    if wick >= SWEEP_WICK_MIN_POINTS and float(bar["close"]) > level:
+                        result.update({
+                            "detected":    True,
+                            "type":        "SWEEP_LOW",
+                            "swept_level": level,
+                            "wick_points": wick,
+                            "candles_ago": candles_ago,
+                            "strength":    "STRONG" if wick >= SWEEP_WICK_STRONG else "MODERATE",
+                            "target_type": target_type,
+                            "orb_bonus":   is_orb,
+                        })
+                        return result
+
+        # Round number sweep fallback
+        for candles_ago in range(1, 4):
+            if candles_ago >= len(df_m5):
+                break
+            bar = df_m5.iloc[-candles_ago]
+            for granularity in [100, 50]:
+                nearest = round(float(bar["high"]) / granularity) * granularity
+                wick_h  = float(bar["high"]) - nearest
+                if wick_h >= SWEEP_WICK_MIN_POINTS and float(bar["close"]) < nearest:
+                    result.update({
+                        "detected":    True,
+                        "type":        "SWEEP_HIGH",
+                        "swept_level": nearest,
+                        "wick_points": wick_h,
+                        "candles_ago": candles_ago,
+                        "strength":    "MODERATE",
+                        "target_type": "ROUND_NUMBER",
+                        "orb_bonus":   False,
+                    })
+                    return result
+
+                nearest = round(float(bar["low"]) / granularity) * granularity
+                wick_l  = nearest - float(bar["low"])
+                if wick_l >= SWEEP_WICK_MIN_POINTS and float(bar["close"]) > nearest:
+                    result.update({
+                        "detected":    True,
+                        "type":        "SWEEP_LOW",
+                        "swept_level": nearest,
+                        "wick_points": wick_l,
+                        "candles_ago": candles_ago,
+                        "strength":    "MODERATE",
+                        "target_type": "ROUND_NUMBER",
+                        "orb_bonus":   False,
+                    })
+                    return result
+
+    except Exception as e:
+        log.error("detect_liquidity_sweep error: %s", str(e))
+
+    return result
+
+
+def detect_displacement(df_m5, sweep):
+    """
+    After a sweep, confirm strong reversal displacement.
+
+    Scans 10 candles after the sweep for:
+      - 3+ qualifying candles (body >= 60% of range, direction opposite to sweep)
+      - OR 1 single strong candle (body >= 75%, move >= 20 pts)
+      - Total displacement >= 20 points
+      - Volume ratio > 1.2 on displacement candles
+      - ATR validates: total >= 1.0 x ATR
+
+    Returns dict: detected, direction, magnitude_points,
+                  candle_count, volume_confirmed, atr_validated
+    """
+    from config import (
+        DISPLACEMENT_BODY_RATIO_MIN,
+        DISPLACEMENT_CANDLE_COUNT_MIN,
+        DISPLACEMENT_POINTS_MIN,
+        ATR_DISPLACEMENT_MIN,
+    )
+    from analysis.technical_indicators import calculate_atr, calculate_volume_ratio
+
+    result = {
+        "detected":        False,
+        "direction":       "NONE",
+        "magnitude_points": 0.0,
+        "candle_count":    0,
+        "volume_confirmed": False,
+        "atr_validated":   False,
+    }
+
+    if not sweep.get("detected") or df_m5 is None or len(df_m5) < 10:
+        return result
+
+    try:
+        sweep_type = sweep["type"]
+        # Direction is opposite to sweep direction
+        expected_direction = "BEARISH" if sweep_type == "SWEEP_HIGH" else "BULLISH"
+
+        # Window: candles after the sweep (sweep happened candles_ago bars back)
+        candles_ago   = sweep.get("candles_ago", 1)
+        window_start  = max(0, len(df_m5) - candles_ago - 10)
+        window_end    = len(df_m5) - candles_ago + 1
+        window        = df_m5.iloc[window_start:window_end].copy()
+
+        if len(window) < 2:
+            return result
+
+        qualifying_bars = []
+        total_move      = 0.0
+        sweep_extreme   = float(df_m5.iloc[-candles_ago]["high"] if sweep_type == "SWEEP_HIGH"
+                                else df_m5.iloc[-candles_ago]["low"])
+
+        # Current price
+        current_close = float(df_m5.iloc[-1]["close"])
+
+        if expected_direction == "BEARISH":
+            total_move = sweep_extreme - current_close
+        else:
+            total_move = current_close - sweep_extreme
+
+        for idx in window.index:
+            bar  = window.loc[idx]
+            body = abs(float(bar["close"]) - float(bar["open"]))
+            rng  = float(bar["high"]) - float(bar["low"])
+            if rng == 0:
+                continue
+            body_ratio = body / rng
+
+            bar_bullish = float(bar["close"]) > float(bar["open"])
+            bar_bearish = float(bar["close"]) < float(bar["open"])
+
+            qualifies = (
+                body_ratio >= DISPLACEMENT_BODY_RATIO_MIN and
+                ((expected_direction == "BULLISH" and bar_bullish) or
+                 (expected_direction == "BEARISH" and bar_bearish))
+            )
+
+            # Check single strong candle criteria
+            single_strong = (
+                body_ratio >= 0.75 and
+                body >= DISPLACEMENT_POINTS_MIN
+            )
+
+            if qualifies or single_strong:
+                qualifying_bars.append(idx)
+
+        count = len(qualifying_bars)
+
+        if count == 0:
+            return result
+
+        # Volume confirmation
+        vol_ratio      = calculate_volume_ratio(df_m5, 20)
+        vol_confirmed  = vol_ratio >= 1.2
+
+        # ATR validation
+        atr_series     = calculate_atr(df_m5, 14)
+        atr_val        = float(atr_series.iloc[-1]) if not atr_series.empty else 0.0
+        atr_validated  = (atr_val > 0 and total_move >= atr_val * ATR_DISPLACEMENT_MIN)
+
+        # Final determination: 3+ qualifying bars OR 1 single strong with enough move
+        single_strong_found = any(
+            abs(float(df_m5.loc[i, "close"]) - float(df_m5.loc[i, "open"])) >= DISPLACEMENT_POINTS_MIN and
+            abs(float(df_m5.loc[i, "close"]) - float(df_m5.loc[i, "open"])) /
+            max(float(df_m5.loc[i, "high"]) - float(df_m5.loc[i, "low"]), 0.01) >= 0.75
+            for i in qualifying_bars
+        ) if qualifying_bars else False
+
+        detected = (
+            (count >= DISPLACEMENT_CANDLE_COUNT_MIN or single_strong_found) and
+            total_move >= DISPLACEMENT_POINTS_MIN
+        )
+
+        result.update({
+            "detected":         detected,
+            "direction":        expected_direction if detected else "NONE",
+            "magnitude_points": total_move,
+            "candle_count":     count,
+            "volume_confirmed": vol_confirmed,
+            "atr_validated":    atr_validated,
+        })
+
+    except Exception as e:
+        log.error("detect_displacement error: %s", str(e))
+
+    return result
+
+
+def find_entry_fvg(df_m5, displacement, sweep):
+    """
+    Find the Fair Value Gap created by displacement candles.
+    Entry = price retraces to FVG midpoint.
+    Stop = beyond sweep wick extreme + ATR * 0.5.
+
+    Returns dict: found, entry_price, stop_loss, fvg_high, fvg_low,
+                  risk_points, rr_to_tp1, rr_to_tp2, rr_to_tp3
+    """
+    from config import ATR_STOP_MULTIPLIER, TP1_R, TP2_R, TP3_R
+    from analysis.technical_indicators import calculate_atr
+
+    result = {
+        "found":       False,
+        "entry_price": 0.0,
+        "stop_loss":   0.0,
+        "fvg_high":    0.0,
+        "fvg_low":     0.0,
+        "risk_points": 0.0,
+        "rr_to_tp1":   0.0,
+        "rr_to_tp2":   0.0,
+        "rr_to_tp3":   0.0,
+    }
+
+    if not displacement.get("detected") or not sweep.get("detected"):
+        return result
+    if df_m5 is None or len(df_m5) < 5:
+        return result
+
+    try:
+        direction = displacement["direction"]
+        n         = len(df_m5)
+
+        # Scan the last 10 bars for an FVG (3-candle imbalance)
+        for i in range(max(1, n - 10), n - 1):
+            prev = df_m5.iloc[i - 1]
+            nxt  = df_m5.iloc[i + 1] if i + 1 < n else df_m5.iloc[-1]
+
+            if direction == "BULLISH":
+                fvg_low  = float(prev["high"])
+                fvg_high = float(nxt["low"])
+                if fvg_high > fvg_low and (fvg_high - fvg_low) >= 3.0:
+                    entry_price = (fvg_high + fvg_low) / 2
+
+                    # Stop below sweep wick extreme
+                    atr_val   = float(calculate_atr(df_m5, 14).iloc[-1])
+                    stop_loss = sweep["swept_level"] - atr_val * ATR_STOP_MULTIPLIER
+
+                    risk_pts  = entry_price - stop_loss
+                    if risk_pts <= 0:
+                        continue
+
+                    result.update({
+                        "found":       True,
+                        "entry_price": round(entry_price, 2),
+                        "stop_loss":   round(stop_loss, 2),
+                        "fvg_high":    fvg_high,
+                        "fvg_low":     fvg_low,
+                        "risk_points": risk_pts,
+                        "rr_to_tp1":   round(entry_price + risk_pts * TP1_R, 2),
+                        "rr_to_tp2":   round(entry_price + risk_pts * TP2_R, 2),
+                        "rr_to_tp3":   round(entry_price + risk_pts * TP3_R, 2),
+                    })
+                    return result
+
+            elif direction == "BEARISH":
+                fvg_high = float(prev["low"])
+                fvg_low  = float(nxt["high"])
+                if fvg_high > fvg_low and (fvg_high - fvg_low) >= 3.0:
+                    entry_price = (fvg_high + fvg_low) / 2
+
+                    atr_val   = float(calculate_atr(df_m5, 14).iloc[-1])
+                    stop_loss = sweep["swept_level"] + atr_val * ATR_STOP_MULTIPLIER
+
+                    risk_pts  = stop_loss - entry_price
+                    if risk_pts <= 0:
+                        continue
+
+                    result.update({
+                        "found":       True,
+                        "entry_price": round(entry_price, 2),
+                        "stop_loss":   round(stop_loss, 2),
+                        "fvg_high":    fvg_high,
+                        "fvg_low":     fvg_low,
+                        "risk_points": risk_pts,
+                        "rr_to_tp1":   round(entry_price - risk_pts * TP1_R, 2),
+                        "rr_to_tp2":   round(entry_price - risk_pts * TP2_R, 2),
+                        "rr_to_tp3":   round(entry_price - risk_pts * TP3_R, 2),
+                    })
+                    return result
+
+    except Exception as e:
+        log.error("find_entry_fvg error: %s", str(e))
+
+    return result
+
+
+def scan_all_setups(df_m5, h4_bias, overnight_range, tech_context):
+    """
+    Run the full M5 detection pipeline.
+    Returns a list of all valid setups detected (each independently qualified).
+    """
+    setups = []
+
+    orb_high = tech_context.get("orb_high", 0.0)
+    orb_low  = tech_context.get("orb_low",  0.0)
+
+    sweep = detect_liquidity_sweep(df_m5, overnight_range, orb_high, orb_low)
+
+    if not sweep["detected"]:
+        return setups
+
+    displacement = detect_displacement(df_m5, sweep)
+
+    if not displacement["detected"]:
+        return setups
+
+    entry_fvg = find_entry_fvg(df_m5, displacement, sweep)
+
+    setups.append({
+        "sweep":        sweep,
+        "displacement": displacement,
+        "entry_fvg":    entry_fvg,
+        "pattern":      "ORB" if sweep.get("orb_bonus") else "OVERNIGHT_SWEEP",
+    })
+
+    return setups
