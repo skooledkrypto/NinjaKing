@@ -104,7 +104,7 @@ def score_setup(h4_bias, h1_analysis, m5_entry, session_info, tech_context, mffu
 
     # MFFU EOD DD within $200 = instant fail
     if mffu_status:
-        dd_headroom = mffu_status.get("dd_headroom", 9999)
+        dd_headroom = float(mffu_status.get("dd_headroom") or 9999)
         if dd_headroom < 200:
             return _instant_fail(
                 "MFFU EOD DD headroom $%.0f -- too close to floor" % dd_headroom,
@@ -212,8 +212,8 @@ def score_setup(h4_bias, h1_analysis, m5_entry, session_info, tech_context, mffu
     # ------------------------------------------------------------------
 
     if mffu_status:
-        daily_loss_used = mffu_status.get("daily_loss_used", 0)
-        daily_loss_limit = MFFU_DAILY_LOSS_HARD_STOP
+        daily_loss_used  = float(mffu_status.get("daily_loss_used") or 0)
+        daily_loss_limit = float(MFFU_DAILY_LOSS_HARD_STOP)
 
         if daily_loss_limit > 0 and daily_loss_used / daily_loss_limit >= 0.80:
             score += SCORES["daily_loss_80pct"]
@@ -272,7 +272,8 @@ def _grade(score, threshold, h4_strength=0):
 
 def _instant_fail(reason, breakdown, session_info):
     """Return a failed scoring result for instant-fail conditions."""
-    breakdown["instant_fail"] = reason
+    # Do NOT put reason string into breakdown -- breakdown values must be numeric
+    # The reason is already surfaced via the instant_fail_reason key in the return dict
 
     from config import CONFLUENCE_THRESHOLD_NY
     threshold = session_info.get("threshold", CONFLUENCE_THRESHOLD_NY)

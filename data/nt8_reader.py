@@ -66,7 +66,8 @@ def get_candles(timeframe, count=200, db_path=None):
         df.sort_values("time", inplace=True)
         df.reset_index(drop=True, inplace=True)
 
-        if count and len(df) > count:
+        # H4 swing detection needs all available bars -- never cap H4
+        if timeframe.upper() != "H4" and count and len(df) > count:
             df = df.tail(count).reset_index(drop=True)
 
         return df

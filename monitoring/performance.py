@@ -93,7 +93,7 @@ def compute_summary(trades):
 
     gross_win   = sum(t.get("pnl_dollars") or 0 for t in wins_list)
     gross_loss  = abs(sum(t.get("pnl_dollars") or 0 for t in losses_list))
-    pf          = gross_win / gross_loss if gross_loss > 0 else 0.0
+    pf          = gross_win / gross_loss if gross_loss > 0 else (9999.0 if gross_win > 0 else 0.0)
 
     # Max consecutive losses
     max_consec  = 0

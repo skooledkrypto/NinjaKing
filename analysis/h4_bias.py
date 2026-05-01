@@ -66,10 +66,19 @@ def calculate_h4_bias(df_h4, tech_context):
         "ema_aligned":      False,
         "rsi_aligned":      False,
         "tradeable":        False,
+        "reason":           "",
     }
 
-    if df_h4 is None or len(df_h4) < 20:
-        log.debug("h4_bias: insufficient data (%d bars)", 0 if df_h4 is None else len(df_h4))
+    n_bars = 0 if df_h4 is None else len(df_h4)
+
+    if df_h4 is None or n_bars < 10:
+        result["reason"] = "Insufficient H4 data -- %d bars (need 10+)" % n_bars
+        log.debug("h4_bias: %s", result["reason"])
+        return result
+
+    if n_bars < 30:
+        result["reason"] = "Insufficient H4 data -- %d bars (need 30+ for reliable BOS)" % n_bars
+        log.debug("h4_bias: %s", result["reason"])
         return result
 
     try:
@@ -77,8 +86,10 @@ def calculate_h4_bias(df_h4, tech_context):
 
         # ----------------------------------------------------------
         # 1. Swing detection
+        # Reduce lookback to 2 on thin data so pivots can still be found
         # ----------------------------------------------------------
-        swing_high_mask, swing_low_mask = _find_swing_highs_lows(df, lookback=3)
+        lookback = 2 if len(df) < 50 else 3
+        swing_high_mask, swing_low_mask = _find_swing_highs_lows(df, lookback=lookback)
 
         swing_highs = df.loc[swing_high_mask, "high"].tolist()
         swing_lows  = df.loc[swing_low_mask,  "low"].tolist()

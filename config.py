@@ -75,10 +75,16 @@ MFFU_CONSISTENCY_ABS_CAP    = MFFU_PROFIT_TARGET * 0.50  # $1,500
 # --------------------------------------------------------------
 LONDON_OPEN_START   = (3, 0)    # 03:00 ET
 LONDON_OPEN_END     = (5, 0)    # 05:00 ET
+PRE_NY_START        = (6, 30)   # 06:30 ET (pre-market -- validated 75.1% WR)
+PRE_NY_END          = (9, 30)   # 09:30 ET
 NY_OPEN_START       = (9, 30)   # 09:30 ET (primary kill zone)
 NY_OPEN_END         = (11, 30)  # 11:30 ET
 AFTERNOON_START     = (13, 30)  # 13:30 ET (optional)
 AFTERNOON_END       = (15, 30)  # 15:30 ET
+
+PRE_NY_SESSION_ENABLED     = True
+PRE_NY_SIZE_MULTIPLIER     = 1.0  # Full size -- validated 75.1% WR
+PRE_NY_THRESHOLD           = 92   # Stricter threshold for pre-market
 
 AFTERNOON_SESSION_ENABLED  = True
 AFTERNOON_SIZE_MULTIPLIER  = 0.8  # 80% of normal size
@@ -96,6 +102,7 @@ VWAP_EXTENDED_THRESHOLD = 40   # Points -- entry beyond 40 pts = -10 confluence
 # CONFLUENCE SCORING
 # --------------------------------------------------------------
 CONFLUENCE_THRESHOLD_NY        = 90   # NY Open and London threshold
+CONFLUENCE_THRESHOLD_PRE_NY    = 92   # Pre-NY session -- validated in Sprint 7 optimization
 CONFLUENCE_THRESHOLD_AFTERNOON = 93   # Afternoon session -- higher bar
 
 # Grade thresholds

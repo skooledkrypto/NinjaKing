@@ -237,7 +237,9 @@ def run_pipeline_test():
                 if cf.get("instant_fail_reason"):
                     print("    FAIL: %s" % cf.get("instant_fail_reason"))
                 if cf.get("breakdown"):
-                    top_scores = sorted(cf["breakdown"].items(), key=lambda x: abs(x[1]), reverse=True)[:5]
+                    numeric = [(k, v) for k, v in cf["breakdown"].items()
+                               if isinstance(v, (int, float))]
+                    top_scores = sorted(numeric, key=lambda x: abs(x[1]), reverse=True)[:5]
                     for key, val in top_scores:
                         print("    %+d %s" % (val, key))
 

@@ -58,6 +58,12 @@ def calculate_position_size(
     }
 
     try:
+        # Defensive float casts -- values may arrive as numpy scalars or strings
+        balance    = float(balance   or 0)
+        entry      = float(entry     or 0)
+        stop_loss  = float(stop_loss or 0)
+        atr_m5     = float(atr_m5    or 0)
+
         # Base risk
         risk_dollars   = balance * RISK_PCT
         stop_distance  = abs(entry - stop_loss)

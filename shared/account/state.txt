@@ -6,4 +6,4 @@ starting_balance=50000.00
 eod_dd_floor=98000.00
 open_positions=0
 session_date=2026-05-01
-updated_at=2026-05-01 11:40:14
+updated_at=2026-05-01 13:49:17

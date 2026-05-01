@@ -94,7 +94,7 @@ namespace NinjaTrader.NinjaScript.Indicators
                 {
                     case 0: WriteCandles(_m5Path, 0, 500); break;
                     case 1: WriteCandles(_h1Path, 1, 200); break;
-                    case 2: WriteCandles(_h4Path, 2, 100); break;
+                    case 2: WriteCandles(_h4Path, 2, 200); break;
                 }
             }
             catch (Exception ex)

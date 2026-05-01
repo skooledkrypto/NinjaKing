@@ -372,8 +372,9 @@ def find_entry_fvg(df_m5, displacement, sweep):
         return result
 
     try:
-        direction = displacement["direction"]
-        n         = len(df_m5)
+        direction    = displacement["direction"]
+        n            = len(df_m5)
+        swept_level  = float(sweep.get("swept_level") or 0.0)
 
         # Scan the last 10 bars for an FVG (3-candle imbalance)
         for i in range(max(1, n - 10), n - 1):
@@ -384,13 +385,12 @@ def find_entry_fvg(df_m5, displacement, sweep):
                 fvg_low  = float(prev["high"])
                 fvg_high = float(nxt["low"])
                 if fvg_high > fvg_low and (fvg_high - fvg_low) >= 3.0:
-                    entry_price = (fvg_high + fvg_low) / 2
+                    entry_price = float((fvg_high + fvg_low) / 2)
 
-                    # Stop below sweep wick extreme
                     atr_val   = float(calculate_atr(df_m5, 14).iloc[-1])
-                    stop_loss = sweep["swept_level"] - atr_val * ATR_STOP_MULTIPLIER
+                    stop_loss = float(swept_level - atr_val * ATR_STOP_MULTIPLIER)
 
-                    risk_pts  = entry_price - stop_loss
+                    risk_pts  = float(entry_price - stop_loss)
                     if risk_pts <= 0:
                         continue
 
@@ -398,9 +398,9 @@ def find_entry_fvg(df_m5, displacement, sweep):
                         "found":       True,
                         "entry_price": round(entry_price, 2),
                         "stop_loss":   round(stop_loss, 2),
-                        "fvg_high":    fvg_high,
-                        "fvg_low":     fvg_low,
-                        "risk_points": risk_pts,
+                        "fvg_high":    float(fvg_high),
+                        "fvg_low":     float(fvg_low),
+                        "risk_points": float(risk_pts),
                         "rr_to_tp1":   round(entry_price + risk_pts * TP1_R, 2),
                         "rr_to_tp2":   round(entry_price + risk_pts * TP2_R, 2),
                         "rr_to_tp3":   round(entry_price + risk_pts * TP3_R, 2),
@@ -411,12 +411,12 @@ def find_entry_fvg(df_m5, displacement, sweep):
                 fvg_high = float(prev["low"])
                 fvg_low  = float(nxt["high"])
                 if fvg_high > fvg_low and (fvg_high - fvg_low) >= 3.0:
-                    entry_price = (fvg_high + fvg_low) / 2
+                    entry_price = float((fvg_high + fvg_low) / 2)
 
                     atr_val   = float(calculate_atr(df_m5, 14).iloc[-1])
-                    stop_loss = sweep["swept_level"] + atr_val * ATR_STOP_MULTIPLIER
+                    stop_loss = float(swept_level + atr_val * ATR_STOP_MULTIPLIER)
 
-                    risk_pts  = stop_loss - entry_price
+                    risk_pts  = float(stop_loss - entry_price)
                     if risk_pts <= 0:
                         continue
 
@@ -424,9 +424,9 @@ def find_entry_fvg(df_m5, displacement, sweep):
                         "found":       True,
                         "entry_price": round(entry_price, 2),
                         "stop_loss":   round(stop_loss, 2),
-                        "fvg_high":    fvg_high,
-                        "fvg_low":     fvg_low,
-                        "risk_points": risk_pts,
+                        "fvg_high":    float(fvg_high),
+                        "fvg_low":     float(fvg_low),
+                        "risk_points": float(risk_pts),
                         "rr_to_tp1":   round(entry_price - risk_pts * TP1_R, 2),
                         "rr_to_tp2":   round(entry_price - risk_pts * TP2_R, 2),
                         "rr_to_tp3":   round(entry_price - risk_pts * TP3_R, 2),
@@ -435,6 +435,213 @@ def find_entry_fvg(df_m5, displacement, sweep):
 
     except Exception as e:
         log.error("find_entry_fvg error: %s", str(e))
+
+    return result
+
+
+def find_ob_entry(df_m5, displacement, sweep):
+    """
+    Order Block entry: last candle opposite to displacement direction, before the sweep.
+    Entry = OB midpoint.  Same stop/TP logic as find_entry_fvg.
+    Returns same dict format as find_entry_fvg with added "method": "OB".
+    """
+    from config import ATR_STOP_MULTIPLIER, TP1_R, TP2_R, TP3_R
+    from analysis.technical_indicators import calculate_atr
+
+    result = {
+        "found": False, "entry_price": 0.0, "stop_loss": 0.0,
+        "fvg_high": 0.0, "fvg_low": 0.0, "risk_points": 0.0,
+        "rr_to_tp1": 0.0, "rr_to_tp2": 0.0, "rr_to_tp3": 0.0,
+        "method": "OB",
+    }
+    if not displacement.get("detected") or not sweep.get("detected"):
+        return result
+    if df_m5 is None or len(df_m5) < 10:
+        return result
+
+    try:
+        direction   = displacement["direction"]
+        n           = len(df_m5)
+        swept_level = float(sweep.get("swept_level") or 0.0)
+        candles_ago = sweep.get("candles_ago", 1)
+        sweep_idx   = n - candles_ago - 1
+
+        # Scan backwards from sweep for the last OB candle (opposite to displacement)
+        ob_bar = None
+        for k in range(max(0, sweep_idx - 20), sweep_idx + 1):
+            bar = df_m5.iloc[k]
+            if direction == "BEARISH" and float(bar["close"]) > float(bar["open"]):
+                ob_bar = bar  # last bullish candle before bearish displacement
+            elif direction == "BULLISH" and float(bar["close"]) < float(bar["open"]):
+                ob_bar = bar  # last bearish candle before bullish displacement
+
+        if ob_bar is None:
+            return result
+
+        ob_high = float(ob_bar["high"])
+        ob_low  = float(ob_bar["low"])
+        entry_price = (ob_high + ob_low) / 2.0
+
+        atr_val  = float(calculate_atr(df_m5, 14).iloc[-1])
+        if direction == "BEARISH":
+            stop_loss = swept_level + atr_val * ATR_STOP_MULTIPLIER
+            risk_pts  = stop_loss - entry_price
+            if risk_pts <= 0:
+                return result
+            result.update({
+                "found": True, "entry_price": round(entry_price, 2),
+                "stop_loss": round(stop_loss, 2),
+                "fvg_high": ob_high, "fvg_low": ob_low,
+                "risk_points": float(risk_pts),
+                "rr_to_tp1": round(entry_price - risk_pts * TP1_R, 2),
+                "rr_to_tp2": round(entry_price - risk_pts * TP2_R, 2),
+                "rr_to_tp3": round(entry_price - risk_pts * TP3_R, 2),
+            })
+        else:
+            stop_loss = swept_level - atr_val * ATR_STOP_MULTIPLIER
+            risk_pts  = entry_price - stop_loss
+            if risk_pts <= 0:
+                return result
+            result.update({
+                "found": True, "entry_price": round(entry_price, 2),
+                "stop_loss": round(stop_loss, 2),
+                "fvg_high": ob_high, "fvg_low": ob_low,
+                "risk_points": float(risk_pts),
+                "rr_to_tp1": round(entry_price + risk_pts * TP1_R, 2),
+                "rr_to_tp2": round(entry_price + risk_pts * TP2_R, 2),
+                "rr_to_tp3": round(entry_price + risk_pts * TP3_R, 2),
+            })
+    except Exception as e:
+        log.error("find_ob_entry error: %s", str(e))
+
+    return result
+
+
+def find_50pct_entry(df_m5, displacement, sweep):
+    """
+    50% retracement of the displacement move.
+    Entry = midpoint between sweep extreme and current close.
+    Returns same dict format as find_entry_fvg with added "method": "50PCT".
+    """
+    from config import ATR_STOP_MULTIPLIER, TP1_R, TP2_R, TP3_R
+    from analysis.technical_indicators import calculate_atr
+
+    result = {
+        "found": False, "entry_price": 0.0, "stop_loss": 0.0,
+        "fvg_high": 0.0, "fvg_low": 0.0, "risk_points": 0.0,
+        "rr_to_tp1": 0.0, "rr_to_tp2": 0.0, "rr_to_tp3": 0.0,
+        "method": "50PCT",
+    }
+    if not displacement.get("detected") or not sweep.get("detected"):
+        return result
+    if df_m5 is None or len(df_m5) < 5:
+        return result
+
+    try:
+        direction   = displacement["direction"]
+        swept_level = float(sweep.get("swept_level") or 0.0)
+        candles_ago = sweep.get("candles_ago", 1)
+        sweep_bar   = df_m5.iloc[-(candles_ago)]
+
+        if direction == "BEARISH":
+            move_high = float(sweep_bar["high"])
+            move_low  = float(df_m5.iloc[-1]["close"])
+            entry_price = move_high - (move_high - move_low) * 0.5
+        else:
+            move_low  = float(sweep_bar["low"])
+            move_high = float(df_m5.iloc[-1]["close"])
+            entry_price = move_low + (move_high - move_low) * 0.5
+
+        atr_val  = float(calculate_atr(df_m5, 14).iloc[-1])
+        if direction == "BEARISH":
+            stop_loss = swept_level + atr_val * ATR_STOP_MULTIPLIER
+            risk_pts  = stop_loss - entry_price
+            if risk_pts <= 0:
+                return result
+            result.update({
+                "found": True, "entry_price": round(entry_price, 2),
+                "stop_loss": round(stop_loss, 2),
+                "fvg_high": move_high, "fvg_low": move_low,
+                "risk_points": float(risk_pts),
+                "rr_to_tp1": round(entry_price - risk_pts * TP1_R, 2),
+                "rr_to_tp2": round(entry_price - risk_pts * TP2_R, 2),
+                "rr_to_tp3": round(entry_price - risk_pts * TP3_R, 2),
+            })
+        else:
+            stop_loss = swept_level - atr_val * ATR_STOP_MULTIPLIER
+            risk_pts  = entry_price - stop_loss
+            if risk_pts <= 0:
+                return result
+            result.update({
+                "found": True, "entry_price": round(entry_price, 2),
+                "stop_loss": round(stop_loss, 2),
+                "fvg_high": move_high, "fvg_low": move_low,
+                "risk_points": float(risk_pts),
+                "rr_to_tp1": round(entry_price + risk_pts * TP1_R, 2),
+                "rr_to_tp2": round(entry_price + risk_pts * TP2_R, 2),
+                "rr_to_tp3": round(entry_price + risk_pts * TP3_R, 2),
+            })
+    except Exception as e:
+        log.error("find_50pct_entry error: %s", str(e))
+
+    return result
+
+
+def find_immediate_entry(df_m5, displacement, sweep):
+    """
+    Immediate entry at the close of the last displacement candle.
+    Returns same dict format as find_entry_fvg with added "method": "IMMEDIATE".
+    """
+    from config import ATR_STOP_MULTIPLIER, TP1_R, TP2_R, TP3_R
+    from analysis.technical_indicators import calculate_atr
+
+    result = {
+        "found": False, "entry_price": 0.0, "stop_loss": 0.0,
+        "fvg_high": 0.0, "fvg_low": 0.0, "risk_points": 0.0,
+        "rr_to_tp1": 0.0, "rr_to_tp2": 0.0, "rr_to_tp3": 0.0,
+        "method": "IMMEDIATE",
+    }
+    if not displacement.get("detected") or not sweep.get("detected"):
+        return result
+    if df_m5 is None or len(df_m5) < 3:
+        return result
+
+    try:
+        direction   = displacement["direction"]
+        swept_level = float(sweep.get("swept_level") or 0.0)
+        entry_price = float(df_m5.iloc[-1]["close"])
+
+        atr_val = float(calculate_atr(df_m5, 14).iloc[-1])
+        if direction == "BEARISH":
+            stop_loss = swept_level + atr_val * ATR_STOP_MULTIPLIER
+            risk_pts  = stop_loss - entry_price
+            if risk_pts <= 0:
+                return result
+            result.update({
+                "found": True, "entry_price": round(entry_price, 2),
+                "stop_loss": round(stop_loss, 2),
+                "fvg_high": entry_price, "fvg_low": entry_price,
+                "risk_points": float(risk_pts),
+                "rr_to_tp1": round(entry_price - risk_pts * TP1_R, 2),
+                "rr_to_tp2": round(entry_price - risk_pts * TP2_R, 2),
+                "rr_to_tp3": round(entry_price - risk_pts * TP3_R, 2),
+            })
+        else:
+            stop_loss = swept_level - atr_val * ATR_STOP_MULTIPLIER
+            risk_pts  = entry_price - stop_loss
+            if risk_pts <= 0:
+                return result
+            result.update({
+                "found": True, "entry_price": round(entry_price, 2),
+                "stop_loss": round(stop_loss, 2),
+                "fvg_high": entry_price, "fvg_low": entry_price,
+                "risk_points": float(risk_pts),
+                "rr_to_tp1": round(entry_price + risk_pts * TP1_R, 2),
+                "rr_to_tp2": round(entry_price + risk_pts * TP2_R, 2),
+                "rr_to_tp3": round(entry_price + risk_pts * TP3_R, 2),
+            })
+    except Exception as e:
+        log.error("find_immediate_entry error: %s", str(e))
 
     return result
 
@@ -461,11 +668,21 @@ def scan_all_setups(df_m5, h4_bias, overnight_range, tech_context):
 
     entry_fvg = find_entry_fvg(df_m5, displacement, sweep)
 
+    # If no FVG, try alternative entries (OB → 50%)
+    # IMMEDIATE excluded: 41.7% WR in backtest validation -- below 72% threshold
+    if not entry_fvg.get("found"):
+        for alt_fn in (find_ob_entry, find_50pct_entry):
+            alt = alt_fn(df_m5, displacement, sweep)
+            if alt.get("found"):
+                entry_fvg = alt
+                break
+
     setups.append({
         "sweep":        sweep,
         "displacement": displacement,
         "entry_fvg":    entry_fvg,
         "pattern":      "ORB" if sweep.get("orb_bonus") else "OVERNIGHT_SWEEP",
+        "entry_method": entry_fvg.get("method", "FVG"),
     })
 
     return setups
