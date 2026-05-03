@@ -149,7 +149,7 @@ class TradeManager:
         for sig_id, pos in list(self.positions.items()):
             try:
                 pnl_r = pos.current_profit_r(current_price)
-                pnl_$  = pos.current_pnl_dollars(current_price)
+                pnl_dollars = pos.current_pnl_dollars(current_price)
 
                 if pnl_r > pos.peak_profit_r:
                     pos.peak_profit_r = pnl_r

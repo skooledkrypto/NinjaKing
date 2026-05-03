@@ -31,7 +31,7 @@ _state = {
     "performance":       {},
     "last_scan":         None,
     "next_scan":         None,
-    "paper_mode":        True,
+    "paper_mode":        False,
     "news_status":       {},
 }
 

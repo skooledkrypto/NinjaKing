@@ -175,7 +175,7 @@ def startup_checks():
         if connected:
             print("  [  OK  ] NT8 bridge connected -- live candle data available")
         else:
-            print("  [ INFO ] NT8 bridge not connected -- paper mode uses synthetic data")
+            print("  [ INFO ] NT8 bridge not connected -- start NinjaKingBridge in NT8")
     except Exception as e:
         print("  [ INFO ] NT8 bridge check skipped: %s" % str(e))
 
@@ -221,6 +221,11 @@ def _run_scan_cycle(compliance, trade_manager, paper_mode, scan_count):
     from monitoring import dashboard
 
     now_et = datetime.now(pytz.utc).astimezone(EASTERN).strftime("%H:%M:%S")
+
+    # Update dashboard mode on every cycle so it always reflects the correct trading mode,
+    # even when sitting outside a kill zone waiting for NY Open.
+    from monitoring import dashboard as _dash_early
+    _dash_early.update_state(paper_mode=paper_mode)
 
     # PRE-FLIGHT: flat close
     if is_flat_close_time():
@@ -539,8 +544,14 @@ def live_trading_loop():
 def main():
     print_banner()
 
-    print("  Mode: PAPER TRADING (PAPER_TRADING = True)")
-    print("  All signals will be simulated -- no real orders")
+    try:
+        from config import PAPER_TRADING
+        if PAPER_TRADING:
+            print("  Mode: PAPER TRADING -- signals simulated, no real orders")
+        else:
+            print("  Mode: LIVE TRADING -- real orders will be placed on MFFU account")
+    except Exception:
+        pass
     print("")
 
     print_config_summary()

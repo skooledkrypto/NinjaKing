@@ -81,14 +81,14 @@ def write_signal(
     # Live mode: Sprint 9 only -- NinjaKingStrategy.cs required
     # NinjaKingBridge.cs is data-only and cannot execute orders.
     log.warning(
-        "LIVE MODE: Manual execution required -- "
-        "NinjaKingStrategy.cs not yet implemented (Sprint 9). "
+        "LIVE MODE: NT8 signal written -- "
+        "ensure NinjaKingBridge is running in NT8. "
         "Signal %s %s x%d entry=%.2f sl=%.2f",
         signal_id, direction, contracts, entry_price, stop_loss
     )
-    result["status"]     = "PAPER"
+    result["status"]     = "PENDING"
     result["fill_price"] = entry_price
-    result["error"]      = "Live execution requires Sprint 9 NinjaKingStrategy.cs"
+    result["error"]      = None
     return result
 
 

@@ -13,8 +13,8 @@ load_dotenv()
 # MODE -- NEVER SET PAPER_TRADING = False MANUALLY
 # Change to False only during Sprint 9 MFFU evaluation
 # --------------------------------------------------------------
-PAPER_TRADING    = True   # True until Sprint 9 MFFU evaluation
-PROP_FIRM_MODE   = False  # True only when running MFFU evaluation/funded
+PAPER_TRADING    = False  # Sprint 9 -- MFFU evaluation live on Tradovate demo
+PROP_FIRM_MODE   = True   # MFFU evaluation active -- all compliance rules enforced
 
 # --------------------------------------------------------------
 # ACCOUNT
@@ -172,6 +172,12 @@ CANDLE_LOOKBACK_H4  = 50    # H4 bars
 # API KEYS (from .env -- never hardcode here)
 # --------------------------------------------------------------
 ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "")
+
+# Tradovate credentials -- MFFU evaluation account is on Tradovate demo environment
+TRADOVATE_USERNAME   = os.getenv("TRADOVATE_USERNAME", "")
+TRADOVATE_PASSWORD   = os.getenv("TRADOVATE_PASSWORD", "")
+TRADOVATE_ACCOUNT_ID = os.getenv("TRADOVATE_ACCOUNT_ID", "")
+TRADOVATE_ENV        = os.getenv("TRADOVATE_ENV", "demo")  # "demo" for eval, "live" for funded
 
 # --------------------------------------------------------------
 # MONITORING

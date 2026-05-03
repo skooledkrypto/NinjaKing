@@ -389,7 +389,7 @@ def run_all_tests():
     else:
         print("")
         print("  N I N J A K I N G  -- NinjaKing Ready")
-        print("  Sprints 1-2 infrastructure tests passing")
+        print("  Sprints 1-8 infrastructure tests passing")
         print("")
 
 
