@@ -10,6 +10,19 @@ import time
 
 log = logging.getLogger("ninjakng.ai")
 
+# Module-level client -- created once, reused across all AI calls.
+# Avoids spinning up a new HTTP connection pool on every trade decision.
+_client = None
+
+
+def _get_client():
+    global _client
+    if _client is None:
+        from config import ANTHROPIC_API_KEY
+        import anthropic
+        _client = anthropic.Anthropic(api_key=ANTHROPIC_API_KEY)
+    return _client
+
 SYSTEM_PROMPT = """You are NinjaKing AI -- institutional grade NASDAQ futures trader using Smart Money Concepts.
 
 You trade MNQ and NQ futures on MyFundedFutures accounts. Every trade is prop firm capital.
@@ -241,10 +254,9 @@ def get_ai_decision(signal_package):
         return default
 
     try:
-        import anthropic
-        client = anthropic.Anthropic(api_key=ANTHROPIC_API_KEY)
+        client = _get_client()
     except Exception as e:
-        log.error("get_ai_decision: failed to init Anthropic client: %s", str(e))
+        log.error("get_ai_decision: failed to get Anthropic client: %s", str(e))
         default["error"] = str(e)
         return default
 

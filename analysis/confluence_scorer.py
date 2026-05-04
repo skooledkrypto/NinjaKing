@@ -224,10 +224,13 @@ def score_setup(h4_bias, h1_analysis, m5_entry, session_info, tech_context, mffu
     # ------------------------------------------------------------------
 
     zone_name = session_info.get("zone_name") or session_info.get("session", "")
-    threshold = (
-        CONFLUENCE_THRESHOLD_AFTERNOON if zone_name == "AFTERNOON"
-        else CONFLUENCE_THRESHOLD_NY
-    )
+    if zone_name == "AFTERNOON":
+        threshold = CONFLUENCE_THRESHOLD_AFTERNOON
+    elif zone_name == "PRE_NY":
+        from config import CONFLUENCE_THRESHOLD_PRE_NY
+        threshold = CONFLUENCE_THRESHOLD_PRE_NY
+    else:
+        threshold = CONFLUENCE_THRESHOLD_NY
 
     # ------------------------------------------------------------------
     # GRADE AND PROCEED
@@ -252,11 +255,11 @@ def _grade(score, threshold, h4_strength=0):
     from config import GRADE_APLUS_MIN, GRADE_A_MIN, GRADE_B_MIN
 
     if score >= GRADE_APLUS_MIN and score >= threshold:
-        if score >= 95:
-            return "A+", True, 1.0
         if score == 100:
-            return "A+", True, 1.25
-        return "A+", True, 0.8
+            return "A+", True, 1.25   # perfect score: full 1.25x
+        if score >= 95:
+            return "A+", True, 1.0    # near-perfect: full size
+        return "A+", True, 0.8        # 90-94: 80% size
 
     if score >= GRADE_A_MIN:
         return "A", False, 0.0

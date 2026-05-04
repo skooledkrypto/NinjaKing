@@ -252,10 +252,12 @@ def detect_displacement(df_m5, sweep):
         # Direction is opposite to sweep direction
         expected_direction = "BEARISH" if sweep_type == "SWEEP_HIGH" else "BULLISH"
 
-        # Window: candles after the sweep (sweep happened candles_ago bars back)
+        # Window: candles from just before the sweep through the most recent bar.
+        # candles_ago=1 means sweep was the last bar; candles_ago=3 means 3 bars ago.
+        # window_end must reach len(df_m5) so post-sweep displacement candles are included.
         candles_ago   = sweep.get("candles_ago", 1)
         window_start  = max(0, len(df_m5) - candles_ago - 10)
-        window_end    = len(df_m5) - candles_ago + 1
+        window_end    = len(df_m5)          # include ALL bars after the sweep
         window        = df_m5.iloc[window_start:window_end].copy()
 
         if len(window) < 2:

@@ -76,10 +76,10 @@ def calculate_h4_bias(df_h4, tech_context):
         log.debug("h4_bias: %s", result["reason"])
         return result
 
+    # Fewer than 30 bars: still attempt bias with reduced lookback (set on line 91)
+    # instead of hard-returning NEUTRAL. Log a warning so it's visible.
     if n_bars < 30:
-        result["reason"] = "Insufficient H4 data -- %d bars (need 30+ for reliable BOS)" % n_bars
-        log.debug("h4_bias: %s", result["reason"])
-        return result
+        log.warning("h4_bias: only %d H4 bars -- using lookback=2, result less reliable", n_bars)
 
     try:
         df = df_h4.copy().reset_index(drop=True)

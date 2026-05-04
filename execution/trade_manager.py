@@ -291,7 +291,7 @@ class TradeManager:
                 self.db_path,
                 pos.signal_id,
                 exit_price,
-                datetime.now(EASTERN).strftime("%Y-%m-%d %H:%M:%S"),
+                datetime.now(pytz.utc).astimezone(EASTERN).strftime("%Y-%m-%d %H:%M:%S"),
                 exit_reason,
                 pnl_pts,
                 pnl_dollars,

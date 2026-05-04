@@ -93,9 +93,10 @@ def print_session_status():
         print("  Threshold:       %s" % threshold)
 
         if not active:
-            mins = info.get("mins_to_ny_open", 0)
+            mins      = info.get("mins_to_next_session", 0)
+            next_zone = info.get("next_session_name", "NY_OPEN")
             if mins < 60:
-                print("  NY Open in:      %d minutes" % mins)
+                print("  Next zone in:    %d minutes (%s)" % (mins, next_zone))
             else:
                 h = mins // 60
                 m = mins % 60
@@ -203,7 +204,8 @@ def _get_current_price(df_m5):
 def _run_scan_cycle(compliance, trade_manager, paper_mode, scan_count):
     """
     One full scan cycle -- called every 10 seconds from the main loop.
-    Returns (signal_taken: bool, scan_summary: str)
+    Returns (signal_taken: bool, scan_summary: str, scan_record: dict)
+    scan_record is written to logs/scan_log.csv by the caller.
     """
     from config import DB_PATH, AI_CONFIDENCE_THRESHOLD
     from data.session_filter import is_in_kill_zone, is_flat_close_time
@@ -219,8 +221,10 @@ def _run_scan_cycle(compliance, trade_manager, paper_mode, scan_count):
     from execution.signal_writer import write_signal
     from execution.trade_manager import TradePosition
     from monitoring import dashboard
+    from monitoring import scan_log
 
     now_et = datetime.now(pytz.utc).astimezone(EASTERN).strftime("%H:%M:%S")
+    rec    = scan_log.new_record()
 
     # Update dashboard mode on every cycle so it always reflects the correct trading mode,
     # even when sitting outside a kill zone waiting for NY Open.
@@ -229,44 +233,68 @@ def _run_scan_cycle(compliance, trade_manager, paper_mode, scan_count):
 
     # PRE-FLIGHT: flat close
     if is_flat_close_time():
-        return False, "[%s] Flat close time -- no new trades" % now_et
+        rec.update(stage="FLAT_CLOSE", skip_reason="Past 4:00 PM ET -- no new trades")
+        return False, "[%s] Flat close time -- no new trades" % now_et, rec
 
     # PRE-FLIGHT: kill zone
     session_info = is_in_kill_zone()
+    rec["session"]   = session_info.get("zone_name", "INACTIVE")
+    rec["kill_zone"] = session_info["in_zone"]
+
     if not session_info["in_zone"]:
-        mins = session_info.get("minutes_until_next", 0)
-        return False, "[%s] Not in kill zone -- next NY Open in %d min" % (now_et, mins)
+        mins      = session_info.get("minutes_until_next", 0)
+        next_zone = session_info.get("next_zone_name", "NY_OPEN")
+        rec.update(stage="NO_KILL_ZONE",
+                   skip_reason="Next %s in %d min" % (next_zone, mins))
+        return False, "[%s] Not in kill zone -- next %s in %d min" % (now_et, next_zone, mins), rec
 
     # PRE-FLIGHT: consecutive loss pause
     if trade_manager and trade_manager.is_paused():
-        return False, "[%s] Consecutive loss pause active" % now_et
+        rec.update(stage="LOSS_PAUSE", skip_reason="Consecutive loss cooldown active")
+        return False, "[%s] Consecutive loss pause active" % now_et, rec
 
     # PRE-FLIGHT: max open positions
     if trade_manager and trade_manager.get_open_count() >= 3:
-        return False, "[%s] Max 3 open positions reached" % now_et
+        rec.update(stage="MAX_POSITIONS", skip_reason="3 positions already open")
+        return False, "[%s] Max 3 open positions reached" % now_et, rec
 
     # PRE-FLIGHT: MFFU compliance
     can_trade, mffu_msg, size_mult = compliance.check_all()
     if not can_trade:
-        return False, "[%s] MFFU blocked: %s" % (now_et, mffu_msg)
+        rec.update(stage="MFFU_BLOCKED", skip_reason=mffu_msg)
+        return False, "[%s] MFFU blocked: %s" % (now_et, mffu_msg), rec
 
     # PRE-FLIGHT: news blackout
     blackout, event_name, _ = is_news_blackout()
     if blackout:
-        return False, "[%s] News blackout: %s" % (now_et, event_name)
+        rec.update(stage="NEWS_BLACKOUT", skip_reason=event_name)
+        return False, "[%s] News blackout: %s" % (now_et, event_name), rec
 
     # ANALYSIS: fetch candles
     bridge_ok = is_bridge_connected()
     df_m5 = get_candles("M5", 200) if bridge_ok else None
     df_h1 = get_candles("H1", 100) if bridge_ok else None
-    df_h4 = get_candles("H4", 50)  if bridge_ok else None
+    df_h4 = get_candles("H4", 200) if bridge_ok else None
 
     if df_m5 is None or df_m5.empty:
-        return False, "[%s] No M5 data -- NT8 bridge not streaming" % now_et
+        rec.update(stage="NO_BRIDGE_DATA", skip_reason="NT8 bridge not streaming or stale")
+        return False, "[%s] No M5 data -- NT8 bridge not streaming" % now_et, rec
+
+    try:
+        rec["price"]   = float(df_m5.iloc[-1]["close"])
+    except Exception:
+        pass
 
     tech     = get_technical_context(df_h4, df_m5)
     h4_bias  = calculate_h4_bias(df_h4, tech)
     h1_aln   = analyse_h1_structure(df_h1, h4_bias, tech)
+
+    rec["h4_bias"]          = h4_bias.get("bias", "N/A")
+    rec["h4_strength"]      = h4_bias.get("strength", 0)
+    rec["h4_tradeable"]     = h4_bias.get("tradeable", False)
+    rec["premium_discount"] = h4_bias.get("premium_discount", "N/A")
+    rec["atr_m5"]           = tech.get("atr_m5", 0.0)
+    rec["regime"]           = tech.get("market_regime", "N/A")
 
     # Update dashboard state
     mffu_status = compliance.get_status()
@@ -282,19 +310,36 @@ def _run_scan_cycle(compliance, trade_manager, paper_mode, scan_count):
     )
 
     if not h4_bias.get("tradeable"):
+        reason = "H4 bias=%s strength=%d (need BULLISH/BEARISH >= 50)" % (
+            h4_bias.get("bias"), h4_bias.get("strength", 0))
+        rec.update(stage="H4_NEUTRAL", skip_reason=reason)
         return False, "[%s] H4 bias not tradeable: %s str=%d" % (
-            now_et, h4_bias.get("bias"), h4_bias.get("strength", 0))
+            now_et, h4_bias.get("bias"), h4_bias.get("strength", 0)), rec
 
     # SETUP DETECTION
     overnight = calculate_overnight_range(df_m5)
     setups    = scan_all_setups(df_m5, h4_bias, overnight, tech)
 
+    rec["setup_count"]    = len(setups)
+    rec["sweep_detected"] = any(s.get("sweep", {}).get("detected") for s in setups)
+
     if not setups:
-        return False, "[%s] No setups detected" % now_et
+        rec.update(stage="NO_SETUPS",
+                   skip_reason="H4 tradeable but no M5 sweep+displacement found")
+        return False, "[%s] No setups detected" % now_et, rec
 
     # SCORE + AI + EXECUTE each setup
+    best_score = 0
+    best_grade = "N/A"
+
     for setup in setups:
         confluence = score_setup(h4_bias, h1_aln, setup, session_info, tech, mffu_status)
+
+        score = confluence.get("total_score", 0)
+        grade = confluence.get("grade", "N/A")
+        if score > best_score:
+            best_score = score
+            best_grade = grade
 
         dashboard.update_state(
             sweep=setup.get("sweep", {}),
@@ -304,38 +349,57 @@ def _run_scan_cycle(compliance, trade_manager, paper_mode, scan_count):
 
         if not confluence.get("proceed"):
             log.info("Setup scored %d (%s) -- skip", confluence["total_score"], confluence["grade"])
+            rec.update(stage="BELOW_THRESHOLD",
+                       skip_reason="Score %d grade %s -- below threshold" % (score, grade),
+                       best_score=best_score, best_grade=best_grade)
             continue
 
         # MFFU pre-trade check
         can_trade, mffu_msg, compliance_mult = compliance.check_all()
         if not can_trade:
-            return False, "[%s] MFFU blocked pre-trade: %s" % (now_et, mffu_msg)
+            rec.update(stage="MFFU_BLOCKED", skip_reason=mffu_msg,
+                       best_score=best_score, best_grade=best_grade)
+            return False, "[%s] MFFU blocked pre-trade: %s" % (now_et, mffu_msg), rec
 
         # AI decision
         signal_package = {
-            "h4_bias":     h4_bias,
-            "h1_analysis": h1_aln,
-            "m5_setup":    setup,
+            "h4_bias":      h4_bias,
+            "h1_analysis":  h1_aln,
+            "m5_setup":     setup,
             "tech_context": tech,
-            "mffu_status": mffu_status,
-            "confluence":  confluence,
-            "session":     session_info,
+            "mffu_status":  mffu_status,
+            "confluence":   confluence,
+            "session":      session_info,
         }
 
         ai = get_ai_decision(signal_package)
         dashboard.update_state(ai_decision=ai)
 
+        rec["ai_called"]     = True
+        rec["ai_decision"]   = ai.get("decision", "N/A")
+        rec["ai_confidence"] = ai.get("confidence", 0)
+        rec["best_score"]    = best_score
+        rec["best_grade"]    = best_grade
+
         if ai["decision"] != "GO":
             log.info("AI: %s confidence=%d -- %s", ai["decision"], ai["confidence"], ai["reasoning"])
+            rec.update(stage="AI_NOGO",
+                       skip_reason="AI=%s conf=%d: %s" % (
+                           ai["decision"], ai["confidence"],
+                           str(ai.get("reasoning", ""))[:80]))
             continue
 
         if ai["confidence"] < AI_CONFIDENCE_THRESHOLD * 100:
             log.info("AI confidence %.0f < %.0f -- skip", ai["confidence"], AI_CONFIDENCE_THRESHOLD * 100)
+            rec.update(stage="LOW_CONFIDENCE",
+                       skip_reason="AI conf=%d < threshold %d" % (
+                           ai["confidence"], int(AI_CONFIDENCE_THRESHOLD * 100)))
             continue
 
         # RISK CALCULATION
         entry_fvg = setup.get("entry_fvg", {})
         if not entry_fvg.get("found"):
+            rec.update(stage="NO_FVG", skip_reason="No valid FVG entry point")
             continue
 
         risk = calculate_position_size(
@@ -349,6 +413,7 @@ def _run_scan_cycle(compliance, trade_manager, paper_mode, scan_count):
         )
 
         if risk["contracts"] < 1:
+            rec.update(stage="NO_FVG", skip_reason="Risk calc returned 0 contracts")
             continue
 
         # DETERMINE DIRECTION
@@ -391,11 +456,25 @@ def _run_scan_cycle(compliance, trade_manager, paper_mode, scan_count):
             )
             trade_manager.add_position(pos)
 
+        rec.update(
+            stage="TRADE_TAKEN",
+            skip_reason="",
+            trade_taken=True,
+            contracts=risk["contracts"],
+            direction=direction,
+            best_score=best_score,
+            best_grade=best_grade,
+        )
         return True, "[%s] TRADE: %s x%d entry=%.2f score=%d AI=%s" % (
             now_et, direction, risk["contracts"],
-            entry_fvg["entry_price"], confluence["total_score"], ai["decision"])
+            entry_fvg["entry_price"], confluence["total_score"], ai["decision"]), rec
 
-    return False, "[%s] Setups found but none passed all filters" % now_et
+    rec.update(best_score=best_score, best_grade=best_grade)
+    if rec.get("stage") == "START":
+        rec.update(stage="BELOW_THRESHOLD",
+                   skip_reason="All setups below threshold -- best score %d grade %s" % (
+                       best_score, best_grade))
+    return False, "[%s] Setups found but none passed all filters" % now_et, rec
 
 
 def paper_trading_loop():
@@ -422,6 +501,7 @@ def paper_trading_loop():
         daemon=True,
     )
     dash_thread.start()
+    dashboard.set_bot_active(True)
 
     try:
         while True:
@@ -439,9 +519,11 @@ def paper_trading_loop():
 
             # Run full signal scan
             try:
-                taken, summary = _run_scan_cycle(
+                taken, summary, scan_record = _run_scan_cycle(
                     compliance, trade_manager, paper_mode=True, scan_count=scan_count
                 )
+                from monitoring.scan_log import append as _log_scan
+                _log_scan(scan_record)
                 if taken:
                     print("  %s" % summary)
                 elif scan_count % 6 == 0:  # Print status every ~60 seconds
@@ -488,8 +570,9 @@ def live_trading_loop():
     from monitoring import dashboard
 
     if not is_bridge_connected():
-        print("  ERROR: NT8 bridge not connected. Start NinjaKingBridge in NT8 first.")
-        return
+        print("  [ WARN ] NT8 bridge not streaming yet -- candles will load when market opens.")
+        print("  Make sure NinjaKingBridge is running in NT8. Bot will proceed and wait.")
+        print("")
 
     compliance    = MFFUCompliance(db_path=DB_PATH)
     trade_manager = TradeManager(db_path=DB_PATH, paper_trading=False)
@@ -502,6 +585,7 @@ def live_trading_loop():
         daemon=True,
     )
     dash_thread.start()
+    dashboard.set_bot_active(True)
 
     print("  Live trading loop running. Ctrl+C to stop and end session.")
     print("")
@@ -520,9 +604,11 @@ def live_trading_loop():
                     log.warning("Position monitor error: %s", str(e))
 
             try:
-                taken, summary = _run_scan_cycle(
+                taken, summary, scan_record = _run_scan_cycle(
                     compliance, trade_manager, paper_mode=False, scan_count=scan_count
                 )
+                from monitoring.scan_log import append as _log_scan
+                _log_scan(scan_record)
                 if taken:
                     print("  %s" % summary)
                 elif scan_count % 6 == 0:

@@ -13,7 +13,7 @@
 // Output files (overwritten on each bar close):
 //   shared\candles\m5.csv  -- last 500 M5 bars
 //   shared\candles\h1.csv  -- last 200 H1 bars
-//   shared\candles\h4.csv  -- last 100 H4 bars
+//   shared\candles\h4.csv  -- last 500 H4 bars (~12 weeks of context)
 
 #region Using declarations
 using System;
@@ -54,6 +54,14 @@ namespace NinjaTrader.NinjaScript.Indicators
                 Calculate   = Calculate.OnBarClose;
                 IsSuspendedWhileInactive = true;
                 ShareDir    = @"C:\Users\conno\NinjaKing\shared";
+
+                // Load all available history for all series (M5, H1, H4).
+                // Without this NT8 only keeps a small sliding window of bars,
+                // which starves the H4 bias engine of BOS context.
+                // The chart's "Days to load" setting (set to 90+ days) controls
+                // how much history Rithmic/CME actually delivers.
+                MaximumBarsLookBack = MaximumBarsLookBackInfinite;
+                BarsRequiredToPlot  = 10;
             }
             else if (State == State.Configure)
             {
@@ -94,7 +102,7 @@ namespace NinjaTrader.NinjaScript.Indicators
                 {
                     case 0: WriteCandles(_m5Path, 0, 500); break;
                     case 1: WriteCandles(_h1Path, 1, 200); break;
-                    case 2: WriteCandles(_h4Path, 2, 200); break;
+                    case 2: WriteCandles(_h4Path, 2, 500); break;  // 500 H4 bars = ~12 weeks
                 }
             }
             catch (Exception ex)

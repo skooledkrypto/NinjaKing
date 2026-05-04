@@ -166,7 +166,7 @@ DB_PATH  = os.path.join(BASE_DIR, "logs", "ninjakng.db")
 # Candle lookback
 CANDLE_LOOKBACK_M5  = 200   # M5 bars to keep in memory
 CANDLE_LOOKBACK_H1  = 100   # H1 bars
-CANDLE_LOOKBACK_H4  = 50    # H4 bars
+CANDLE_LOOKBACK_H4  = 200   # H4 bars (~7 weeks of context for reliable BOS detection)
 
 # --------------------------------------------------------------
 # API KEYS (from .env -- never hardcode here)
@@ -178,6 +178,7 @@ TRADOVATE_USERNAME   = os.getenv("TRADOVATE_USERNAME", "")
 TRADOVATE_PASSWORD   = os.getenv("TRADOVATE_PASSWORD", "")
 TRADOVATE_ACCOUNT_ID = os.getenv("TRADOVATE_ACCOUNT_ID", "")
 TRADOVATE_ENV        = os.getenv("TRADOVATE_ENV", "demo")  # "demo" for eval, "live" for funded
+TRADOVATE_SEC        = os.getenv("TRADOVATE_SEC", "")     # SHA-256 app secret for cid=1 auth
 
 # --------------------------------------------------------------
 # MONITORING

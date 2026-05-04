@@ -144,6 +144,7 @@ class TradovateClient:
         # chl is a random challenge number used for CSRF tracking (not part of encryption)
         chl = str(random.randint(100000000000, 999999999999))
 
+        from config import TRADOVATE_SEC
         body = {
             "name":        self._username,
             "password":    enc_password,
@@ -151,7 +152,7 @@ class TradovateClient:
             "appVersion":  APP_VERSION,
             "deviceId":    DEVICE_ID,
             "cid":         1,
-            "sec":         "b37437db44b5f8f8d79938c5087f260b925b1097a73f6c433764e55b9486f3ab",
+            "sec":         TRADOVATE_SEC,
             "environment": self._env,
             "enc":         True,
             "chl":         chl,
