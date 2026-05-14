@@ -143,7 +143,7 @@ def run_all_tests():
 
         session_val = info.get("session", "?")
         is_valid_session = session_val in (
-            "NY_OPEN", "LONDON", "AFTERNOON", "INACTIVE"
+            "NY_OPEN", "LONDON", "PRE_NY", "AFTERNOON", "INACTIVE"
         )
 
         check(
@@ -156,11 +156,11 @@ def run_all_tests():
             )
         )
 
-        # Verify threshold is either 90 or 93
+        # Verify threshold is 90 (NY/London), 92 (Pre-NY), or 93 (Afternoon)
         threshold = info.get("threshold", 0)
-        threshold_ok = threshold in (90, 93)
+        threshold_ok = threshold in (90, 92, 93)
         check(
-            "Confluence threshold correct (90 or 93)",
+            "Confluence threshold correct (90, 92, or 93)",
             threshold_ok,
             "Threshold: %d" % threshold
         )
@@ -321,12 +321,12 @@ def run_all_tests():
         )
         check(
             "is_in_kill_zone() zone_name is valid",
-            zone.get("zone_name") in ("NY_OPEN", "LONDON", "AFTERNOON", "INACTIVE"),
+            zone.get("zone_name") in ("NY_OPEN", "LONDON", "PRE_NY", "AFTERNOON", "INACTIVE"),
             "zone=%s" % zone.get("zone_name")
         )
         check(
-            "is_in_kill_zone() threshold is 90 or 93",
-            zone.get("threshold") in (90, 93),
+            "is_in_kill_zone() threshold is 90, 92, or 93",
+            zone.get("threshold") in (90, 92, 93),
             "threshold=%s" % zone.get("threshold")
         )
 
@@ -361,6 +361,65 @@ def run_all_tests():
 
     except Exception as e:
         check("news_filter tests", False, str(e))
+
+    # ------------------------------------------------------------------
+    # TEST 9 -- MES Bridge (Change 2: dual-instrument)
+    # ------------------------------------------------------------------
+    section("TEST 9 -- MES Bridge (mes_m5.csv)")
+
+    try:
+        from config import MES_ENABLED
+        from data.nt8_reader import (
+            get_candles, is_mes_bridge_connected, get_candle_count,
+            get_candle_count_mes, get_candles_mes,
+        )
+
+        check("MES_ENABLED flag present in config", isinstance(MES_ENABLED, bool),
+              "MES_ENABLED=%s" % MES_ENABLED)
+
+        if not MES_ENABLED:
+            check("MES bridge check skipped (MES_ENABLED=False)", True,
+                  "Set MES_ENABLED=True in config.py to enable MES")
+        else:
+            mes_connected = is_mes_bridge_connected()
+            check(
+                "is_mes_bridge_connected() returns bool",
+                isinstance(mes_connected, bool),
+                "connected=%s (apply NinjaKingBridge to MES chart to connect)" % mes_connected
+            )
+
+            mes_m5_count = get_candle_count_mes("M5")
+            check(
+                "get_candle_count_mes('M5') returns int",
+                isinstance(mes_m5_count, int),
+                "count=%d" % mes_m5_count
+            )
+
+            df_mes = get_candles_mes("M5", 10)
+            check(
+                "get_candles_mes('M5') returns DataFrame",
+                hasattr(df_mes, "columns"),
+                "type=%s rows=%d" % (type(df_mes).__name__, len(df_mes))
+            )
+
+            if not df_mes.empty:
+                expected_cols = ["time", "open", "high", "low", "close", "volume"]
+                cols_ok = all(c in df_mes.columns for c in expected_cols)
+                check("MES M5 DataFrame has correct columns", cols_ok,
+                      "cols=%s" % list(df_mes.columns))
+                check(
+                    "MES candles readable (bridge active)",
+                    mes_connected,
+                    "latest close=%.2f" % float(df_mes.iloc[-1]["close"])
+                )
+            else:
+                check(
+                    "MES table empty (bridge not streaming -- info only)", True,
+                    "Apply NinjaKingBridge to MES 06-26 M5 chart in NT8, same ShareDir"
+                )
+
+    except Exception as e:
+        check("MES bridge tests", False, str(e))
 
     # ----------------------------------------------------------
     # SUMMARY

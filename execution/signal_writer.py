@@ -1,20 +1,21 @@
 """
-Signal Writer -- writes trade orders for NT8 execution via file bridge.
+Signal Writer -- submits trade orders via the NT8 file bridge.
 
 Paper mode (PAPER_TRADING=True):
   Returns immediately with status=PAPER, fill_price=entry_price.
-  No files written. Python manages position tracking directly.
+  No files written.
 
 Live mode (PAPER_TRADING=False):
-  Sprint 9 only. Requires NinjaKingStrategy.cs (not NinjaKingBridge.cs).
-  NinjaKingBridge is a data-only indicator and cannot execute orders.
-  Until Sprint 9, live mode logs a warning and returns a simulated fill.
+  Writes shared/signals/pending.txt, then waits up to 10s for
+  NinjaKingStrategy.cs to acknowledge via shared/signals/filled.txt.
+  NT8 executes the order natively via Rithmic/MFFU -- no Tradovate API.
 
 db_path is accepted but ignored (kept for API compatibility).
 """
 
 import logging
 import os
+import time
 import uuid
 from datetime import datetime
 
@@ -78,17 +79,71 @@ def write_signal(
         log.info("Paper trade simulated: %s fill=%.2f", signal_id, entry_price)
         return result
 
-    # Live mode: Sprint 9 only -- NinjaKingStrategy.cs required
-    # NinjaKingBridge.cs is data-only and cannot execute orders.
-    log.warning(
-        "LIVE MODE: NT8 signal written -- "
-        "ensure NinjaKingBridge is running in NT8. "
-        "Signal %s %s x%d entry=%.2f sl=%.2f",
-        signal_id, direction, contracts, entry_price, stop_loss
-    )
-    result["status"]     = "PENDING"
-    result["fill_price"] = entry_price
-    result["error"]      = None
+    # Live mode: write pending.txt, wait for NT8 Strategy to confirm via filled.txt
+    signals_dir  = os.path.join(_shared_dir(), "signals")
+    pending_path = os.path.join(signals_dir, "pending.txt")
+    filled_path  = os.path.join(signals_dir, "filled.txt")
+
+    os.makedirs(signals_dir, exist_ok=True)
+
+    # Remove stale filled.txt so we don't accidentally read a previous signal's ack
+    if os.path.exists(filled_path):
+        os.remove(filled_path)
+
+    # Write the signal file -- 8 lines, plain text, invariant decimal format
+    payload = "\n".join([
+        signal_id,
+        direction.upper(),
+        str(contracts),
+        "%.2f" % entry_price,
+        "%.2f" % stop_loss,
+        "%.2f" % tp1,
+        "%.2f" % tp2,
+        "%.2f" % tp3,
+    ])
+
+    try:
+        with open(pending_path, "w") as f:
+            f.write(payload)
+        log.info("Signal written to pending.txt: %s", signal_id)
+    except Exception as e:
+        result["status"] = "ERROR"
+        result["error"]  = "Could not write pending.txt: %s" % str(e)
+        log.error(result["error"])
+        return result
+
+    # Wait up to 10 seconds for NinjaKingStrategy to acknowledge
+    deadline = time.time() + 10.0
+    while time.time() < deadline:
+        if os.path.exists(filled_path):
+            try:
+                with open(filled_path) as f:
+                    lines = f.read().strip().splitlines()
+                status = lines[0].strip() if lines else "ERROR"
+                if status == "FILLED":
+                    fill_price = float(lines[2].strip()) if len(lines) > 2 else entry_price
+                    result["status"]     = "FILLED"
+                    result["fill_price"] = fill_price
+                    log.info("NT8 fill confirmed: %s at %.2f", signal_id, fill_price)
+                else:
+                    err = lines[2].strip() if len(lines) > 2 else "NT8 strategy error"
+                    result["status"] = "ERROR"
+                    result["error"]  = err
+                    log.error("NT8 order failed: %s -- %s", signal_id, err)
+            except Exception as e:
+                result["status"] = "ERROR"
+                result["error"]  = "Could not read filled.txt: %s" % str(e)
+                log.error(result["error"])
+            break
+        time.sleep(0.1)
+    else:
+        result["status"] = "ERROR"
+        result["error"]  = (
+            "NT8 Strategy did not respond within 10 seconds -- "
+            "is NinjaKingStrategy running on the MNQ chart?"
+        )
+        log.error("NT8 timeout for signal %s", signal_id)
+
     return result
 
 

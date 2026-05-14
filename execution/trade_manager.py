@@ -31,6 +31,7 @@ class TradePosition:
         contracts,
         paper_trading=True,
         session="NY_OPEN",
+        instrument="MNQ",
     ):
         self.ticket             = ticket
         self.signal_id          = signal_id
@@ -49,7 +50,13 @@ class TradePosition:
         self.peak_profit_r      = 0.0
         self.paper_trading      = paper_trading
         self.session            = session
+        self.instrument         = (instrument or "MNQ").upper()
         self.status             = "OPEN"
+
+    @property
+    def point_value(self):
+        from config import MNQ_POINT_VALUE, MES_POINT_VALUE
+        return MES_POINT_VALUE if self.instrument == "MES" else MNQ_POINT_VALUE
 
     def current_profit_r(self, current_price):
         """Return current profit in R multiples."""
@@ -62,12 +69,11 @@ class TradePosition:
             return (self.entry_price - current_price) / risk
 
     def current_pnl_dollars(self, current_price):
-        """Return current unrealised P&L in dollars (MNQ only)."""
-        from config import MNQ_POINT_VALUE
+        """Return current unrealised P&L in dollars."""
         if self.direction == "LONG":
-            return (current_price - self.entry_price) * self.contracts_current * MNQ_POINT_VALUE
+            return (current_price - self.entry_price) * self.contracts_current * self.point_value
         else:
-            return (self.entry_price - current_price) * self.contracts_current * MNQ_POINT_VALUE
+            return (self.entry_price - current_price) * self.contracts_current * self.point_value
 
     def is_flat_close_time(self):
         """True if past 4:00 PM ET."""
@@ -223,14 +229,12 @@ class TradeManager:
 
     def _close_position(self, pos, exit_price, exit_reason, compliance=None):
         """Record a closed trade and update compliance P&L."""
-        from config import MNQ_POINT_VALUE
-
         if pos.direction == "LONG":
             pnl_pts = exit_price - pos.entry_price
         else:
             pnl_pts = pos.entry_price - exit_price
 
-        pnl_dollars = pnl_pts * pos.contracts_current * MNQ_POINT_VALUE
+        pnl_dollars = pnl_pts * pos.contracts_current * pos.point_value
         risk_pts    = abs(pos.entry_price - pos.stop_loss)
         pnl_r       = (pnl_pts / risk_pts) if risk_pts > 0 else 0.0
 
@@ -245,6 +249,9 @@ class TradeManager:
                 compliance.update_pnl(pnl_dollars)
             except Exception as e:
                 log.warning("compliance.update_pnl failed: %s", str(e))
+
+        # Live mode: NT8 Strategy manages all order execution (stop loss, TPs, flat close).
+        # Python's role here is compliance tracking and SQLite logging only.
 
         self._save_trade_close(pos, exit_price, exit_reason, pnl_pts, pnl_dollars, pnl_r)
 
@@ -266,13 +273,12 @@ class TradeManager:
 
     def _log_partial_close(self, pos, exit_price, reason, qty, compliance):
         """Log a partial TP close."""
-        from config import MNQ_POINT_VALUE
         if pos.direction == "LONG":
             pnl_pts = exit_price - pos.entry_price
         else:
             pnl_pts = pos.entry_price - exit_price
 
-        pnl_dollars = pnl_pts * qty * MNQ_POINT_VALUE
+        pnl_dollars = pnl_pts * qty * pos.point_value
         log.info(
             "Partial close (%s): %s x%d pnl=%.1fpts $%.2f",
             reason, pos.signal_id, qty, pnl_pts, pnl_dollars
@@ -282,6 +288,8 @@ class TradeManager:
                 compliance.update_pnl(pnl_dollars)
             except Exception:
                 pass
+
+        # Live mode: NT8 Strategy executes partial exits natively at TP price levels.
 
     def _save_trade_close(self, pos, exit_price, exit_reason, pnl_pts, pnl_dollars, pnl_r):
         """Persist trade close to SQLite."""

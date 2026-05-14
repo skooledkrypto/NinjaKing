@@ -199,9 +199,17 @@ def init_db(db_path):
                 ai_reasoning     TEXT,
                 trade_taken      INTEGER NOT NULL DEFAULT 0,
                 skip_reason      TEXT,
+                breakdown        TEXT,
                 created_at       TEXT DEFAULT (datetime('now'))
             )
         """)
+
+        # Migration: add breakdown column to existing databases that predate this schema
+        try:
+            c.execute("ALTER TABLE signals ADD COLUMN breakdown TEXT")
+            conn.commit()
+        except Exception:
+            pass  # Column already exists
 
         # ----------------------------------------------------------
         # DAILY STATS (session summary written at end of each day)
@@ -286,7 +294,7 @@ def log_signal(db_path, signal_dict):
                 m5_sweep, m5_orb_sweep, m5_displacement,
                 vwap_distance, atr_value,
                 ai_decision, ai_confidence, ai_reasoning,
-                trade_taken, skip_reason
+                trade_taken, skip_reason, breakdown
             ) VALUES (
                 :signal_id, :timestamp, :instrument, :direction,
                 :confluence_score, :grade, :session,
@@ -294,7 +302,7 @@ def log_signal(db_path, signal_dict):
                 :m5_sweep, :m5_orb_sweep, :m5_displacement,
                 :vwap_distance, :atr_value,
                 :ai_decision, :ai_confidence, :ai_reasoning,
-                :trade_taken, :skip_reason
+                :trade_taken, :skip_reason, :breakdown
             )
         """, signal_dict)
         conn.commit()

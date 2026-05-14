@@ -11,9 +11,11 @@ Usage:
 
 import sys
 import os
+import json
 import logging
 import threading
 import time
+import uuid
 from datetime import datetime
 
 import pytz
@@ -201,13 +203,14 @@ def _get_current_price(df_m5):
     return float(df_m5.iloc[-1]["close"])
 
 
-def _run_scan_cycle(compliance, trade_manager, paper_mode, scan_count):
+def _run_scan_cycle(compliance, trade_manager, paper_mode, scan_count, instrument="MNQ",
+                    taken_setups=None, grade_counts=None):
     """
-    One full scan cycle -- called every 10 seconds from the main loop.
+    One full scan cycle for a single instrument.
     Returns (signal_taken: bool, scan_summary: str, scan_record: dict)
     scan_record is written to logs/scan_log.csv by the caller.
     """
-    from config import DB_PATH, AI_CONFIDENCE_THRESHOLD
+    from config import DB_PATH, AI_CONFIDENCE_THRESHOLD, MAX_OPEN_POSITIONS
     from data.session_filter import is_in_kill_zone, is_flat_close_time
     from data.news_filter import is_news_blackout
     from data.nt8_reader import get_candles, is_bridge_connected
@@ -225,6 +228,10 @@ def _run_scan_cycle(compliance, trade_manager, paper_mode, scan_count):
 
     now_et = datetime.now(pytz.utc).astimezone(EASTERN).strftime("%H:%M:%S")
     rec    = scan_log.new_record()
+    instr  = instrument.upper()
+
+    # Auto-reset daily P&L if the calendar date has advanced (midnight crossover fix)
+    compliance.maybe_reset_daily()
 
     # Update dashboard mode on every cycle so it always reflects the correct trading mode,
     # even when sitting outside a kill zone waiting for NY Open.
@@ -253,10 +260,11 @@ def _run_scan_cycle(compliance, trade_manager, paper_mode, scan_count):
         rec.update(stage="LOSS_PAUSE", skip_reason="Consecutive loss cooldown active")
         return False, "[%s] Consecutive loss pause active" % now_et, rec
 
-    # PRE-FLIGHT: max open positions
-    if trade_manager and trade_manager.get_open_count() >= 3:
-        rec.update(stage="MAX_POSITIONS", skip_reason="3 positions already open")
-        return False, "[%s] Max 3 open positions reached" % now_et, rec
+    # PRE-FLIGHT: max open positions per instrument
+    if trade_manager and trade_manager.get_open_count() >= MAX_OPEN_POSITIONS:
+        rec.update(stage="MAX_POSITIONS",
+                   skip_reason="%s: %d positions already open" % (instr, MAX_OPEN_POSITIONS))
+        return False, "[%s] %s max %d open positions reached" % (now_et, instr, MAX_OPEN_POSITIONS), rec
 
     # PRE-FLIGHT: MFFU compliance
     can_trade, mffu_msg, size_mult = compliance.check_all()
@@ -270,15 +278,16 @@ def _run_scan_cycle(compliance, trade_manager, paper_mode, scan_count):
         rec.update(stage="NEWS_BLACKOUT", skip_reason=event_name)
         return False, "[%s] News blackout: %s" % (now_et, event_name), rec
 
-    # ANALYSIS: fetch candles
-    bridge_ok = is_bridge_connected()
-    df_m5 = get_candles("M5", 200) if bridge_ok else None
-    df_h1 = get_candles("H1", 100) if bridge_ok else None
-    df_h4 = get_candles("H4", 200) if bridge_ok else None
+    # ANALYSIS: fetch candles for this instrument
+    bridge_ok = is_bridge_connected(instrument=instr)
+    df_m5 = get_candles("M5", 200, instrument=instr) if bridge_ok else None
+    df_h1 = get_candles("H1", 100, instrument=instr) if bridge_ok else None
+    df_h4 = get_candles("H4", 200, instrument=instr) if bridge_ok else None
 
     if df_m5 is None or df_m5.empty:
-        rec.update(stage="NO_BRIDGE_DATA", skip_reason="NT8 bridge not streaming or stale")
-        return False, "[%s] No M5 data -- NT8 bridge not streaming" % now_et, rec
+        rec.update(stage="NO_BRIDGE_DATA",
+                   skip_reason="%s NT8 bridge not streaming or stale" % instr)
+        return False, "[%s] %s no M5 data -- NT8 bridge not streaming" % (now_et, instr), rec
 
     try:
         rec["price"]   = float(df_m5.iloc[-1]["close"])
@@ -341,6 +350,14 @@ def _run_scan_cycle(compliance, trade_manager, paper_mode, scan_count):
             best_score = score
             best_grade = grade
 
+        # Accumulate signal grade counts for dashboard "Signal Grades Today" section
+        if grade_counts is not None:
+            if grade in ("B", "C", "F"):
+                grade_counts["filtered"] = grade_counts.get("filtered", 0) + 1
+            elif grade == "A":
+                grade_counts["a_skipped"] = grade_counts.get("a_skipped", 0) + 1
+            # A+ counted on actual execution below
+
         dashboard.update_state(
             sweep=setup.get("sweep", {}),
             displacement=setup.get("displacement", {}),
@@ -352,6 +369,60 @@ def _run_scan_cycle(compliance, trade_manager, paper_mode, scan_count):
             rec.update(stage="BELOW_THRESHOLD",
                        skip_reason="Score %d grade %s -- below threshold" % (score, grade),
                        best_score=best_score, best_grade=best_grade)
+
+            # Log skipped signal to DB so we can query which components are missing points
+            try:
+                from monitoring.logger import log_signal
+                _raw_bd = confluence.get("breakdown", {})
+                _breakdown = {
+                    "h4_bias_pts":        (_raw_bd.get("h4_bias_clear", 0) +
+                                           _raw_bd.get("h4_strength_above_70", 0) +
+                                           _raw_bd.get("h4_trade_aligns", 0) +
+                                           _raw_bd.get("h4_ema_aligned", 0) +
+                                           _raw_bd.get("h4_rsi_aligned", 0)),
+                    "h1_ob_pts":          _raw_bd.get("h1_ob_present", 0),
+                    "h1_fvg_pts":         _raw_bd.get("h1_fvg_present", 0),
+                    "h1_choch_pts":       _raw_bd.get("h1_choch_detected", 0),
+                    "m5_sweep_pts":       (_raw_bd.get("m5_sweep", 0) +
+                                           _raw_bd.get("m5_sweep_strong_bonus", 0) +
+                                           _raw_bd.get("m5_orb_bonus", 0)),
+                    "m5_displacement_pts": (_raw_bd.get("m5_displacement_volume", 0) +
+                                            _raw_bd.get("m5_atr_validated", 0)),
+                    "m5_fvg_pts":         _raw_bd.get("m5_entry_fvg", 0),
+                    "vwap_pts":           (_raw_bd.get("vwap_near", 0) +
+                                           _raw_bd.get("vwap_extended", 0)),
+                    "total":              score,
+                }
+                _sweep_type = setup.get("sweep", {}).get("type", "")
+                log_signal(DB_PATH, {
+                    "signal_id":        "NK_SKIP_%s" % uuid.uuid4().hex[:12].upper(),
+                    "timestamp":        datetime.now(pytz.utc).astimezone(EASTERN).strftime(
+                                            "%Y-%m-%d %H:%M:%S"),
+                    "instrument":       instr,
+                    "direction":        ("LONG" if _sweep_type == "SWEEP_LOW"
+                                        else "SHORT" if _sweep_type == "SWEEP_HIGH"
+                                        else "N/A"),
+                    "confluence_score": score,
+                    "grade":            grade,
+                    "session":          session_info.get("zone_name", "NY_OPEN"),
+                    "h4_bias":          h4_bias.get("bias", "N/A"),
+                    "h1_ob_present":    int(h1_aln.get("ob_present", False)),
+                    "h1_fvg_present":   int(h1_aln.get("fvg_present", False)),
+                    "m5_sweep":         int(setup.get("sweep", {}).get("detected", False)),
+                    "m5_orb_sweep":     int(setup.get("sweep", {}).get("orb_bonus", False)),
+                    "m5_displacement":  int(setup.get("displacement", {}).get("detected", False)),
+                    "vwap_distance":    tech.get("vwap_distance", None),
+                    "atr_value":        tech.get("atr_m5", None),
+                    "ai_decision":      None,
+                    "ai_confidence":    None,
+                    "ai_reasoning":     None,
+                    "trade_taken":      0,
+                    "skip_reason":      "BELOW_THRESHOLD",
+                    "breakdown":        json.dumps(_breakdown),
+                })
+            except Exception as _sl_err:
+                log.warning("log_signal (skip) failed: %s", str(_sl_err))
+
             continue
 
         # MFFU pre-trade check
@@ -410,6 +481,7 @@ def _run_scan_cycle(compliance, trade_manager, paper_mode, scan_count):
             confluence["total_score"],
             session_info,
             mffu_status,
+            instrument=instr,
         )
 
         if risk["contracts"] < 1:
@@ -419,6 +491,20 @@ def _run_scan_cycle(compliance, trade_manager, paper_mode, scan_count):
         # DETERMINE DIRECTION
         sweep_type = setup["sweep"].get("type", "")
         direction  = "LONG" if sweep_type == "SWEEP_LOW" else "SHORT"
+
+        # DEDUP: block re-entry of the same setup within the same session.
+        # Fingerprint = (instrument, direction, entry price rounded to nearest point).
+        # Prevents the scan loop from entering the same FVG multiple times in a row
+        # when the setup remains valid across consecutive 10-second cycles.
+        entry_price_int = int(entry_fvg.get("entry_price", 0))
+        setup_fp = (instr, direction, entry_price_int)
+        if taken_setups is not None and setup_fp in taken_setups:
+            log.info("Dedup: %s %s @ %d already taken this session -- skip",
+                     instr, direction, entry_price_int)
+            rec.update(stage="DUPLICATE_SETUP",
+                       skip_reason="Already entered %s %s @ %d this session" % (
+                           instr, direction, entry_price_int))
+            continue
 
         # EXECUTE
         signal = write_signal(
@@ -432,6 +518,13 @@ def _run_scan_cycle(compliance, trade_manager, paper_mode, scan_count):
             paper_trading=paper_mode,
         )
 
+        # Guard: abort if live order placement failed
+        if signal.get("status") == "ERROR":
+            err = signal.get("error", "Unknown execution error")
+            log.error("Execution error for %s %s: %s", instr, direction, err)
+            rec.update(stage="EXECUTION_ERROR", skip_reason=err)
+            continue
+
         log.info(
             "Signal executed: %s x%d entry=%.2f sl=%.2f AI=%s conf=%d score=%d",
             direction, risk["contracts"],
@@ -439,13 +532,47 @@ def _run_scan_cycle(compliance, trade_manager, paper_mode, scan_count):
             ai["decision"], ai["confidence"], confluence["total_score"]
         )
 
+        # Log trade open to DB so log_trade_close() can UPDATE it on exit
+        from monitoring.logger import log_trade_open
+        try:
+            log_trade_open(DB_PATH, {
+                "trade_id":        signal["signal_id"],
+                "signal_id":       signal["signal_id"],
+                "instrument":      instr,
+                "direction":       direction,
+                "quantity":        risk["contracts"],
+                "entry_price":     signal.get("fill_price") or entry_fvg["entry_price"],
+                "entry_time":      datetime.now(pytz.utc).astimezone(EASTERN).strftime(
+                                       "%Y-%m-%d %H:%M:%S"),
+                "stop_loss":       entry_fvg["stop_loss"],
+                "tp1":             risk["tp1_price"],
+                "tp2":             risk["tp2_price"],
+                "tp3":             risk["tp3_price"],
+                "confluence_score": confluence["total_score"],
+                "grade":           confluence["grade"],
+                "ai_decision":     ai["decision"],
+                "ai_confidence":   ai["confidence"],
+                "ai_reasoning":    str(ai.get("reasoning", ""))[:500],
+                "session":         session_info.get("zone_name", "NY_OPEN"),
+            })
+        except Exception as _log_err:
+            log.warning("log_trade_open failed: %s", str(_log_err))
+
+        # Mark this setup fingerprint as taken so dedup blocks re-entry
+        if taken_setups is not None:
+            taken_setups.add(setup_fp)
+
+        # Increment A+ counter
+        if grade_counts is not None:
+            grade_counts["aplus_taken"] = grade_counts.get("aplus_taken", 0) + 1
+
         # Register position in trade manager
         if trade_manager:
             pos = TradePosition(
                 ticket=signal["signal_id"],
                 signal_id=signal["signal_id"],
                 direction=direction,
-                entry_price=signal["fill_price"] or entry_fvg["entry_price"],
+                entry_price=signal.get("fill_price") or entry_fvg["entry_price"],
                 stop_loss=entry_fvg["stop_loss"],
                 tp1=risk["tp1_price"],
                 tp2=risk["tp2_price"],
@@ -453,6 +580,7 @@ def _run_scan_cycle(compliance, trade_manager, paper_mode, scan_count):
                 contracts=risk["contracts"],
                 paper_trading=paper_mode,
                 session=session_info.get("zone_name", "NY_OPEN"),
+                instrument=instr,
             )
             trade_manager.add_position(pos)
 
@@ -465,8 +593,8 @@ def _run_scan_cycle(compliance, trade_manager, paper_mode, scan_count):
             best_score=best_score,
             best_grade=best_grade,
         )
-        return True, "[%s] TRADE: %s x%d entry=%.2f score=%d AI=%s" % (
-            now_et, direction, risk["contracts"],
+        return True, "[%s] TRADE %s: %s x%d entry=%.2f score=%d AI=%s" % (
+            now_et, instr, direction, risk["contracts"],
             entry_fvg["entry_price"], confluence["total_score"], ai["decision"]), rec
 
     rec.update(best_score=best_score, best_grade=best_grade)
@@ -478,20 +606,27 @@ def _run_scan_cycle(compliance, trade_manager, paper_mode, scan_count):
 
 
 def paper_trading_loop():
-    """Sprint 8 main paper trading loop -- full signal pipeline."""
-    from config import DB_PATH
+    """Sprint 8 main paper trading loop -- full signal pipeline (MNQ + MES)."""
+    from config import DB_PATH, MES_ENABLED
     from execution.mffu_compliance import MFFUCompliance
     from execution.trade_manager import TradeManager
-    from data.nt8_reader import get_candles
+    from data.nt8_reader import get_candles, get_candles_mes
     from monitoring import dashboard
 
     print("  PAPER TRADING MODE -- no real orders will be placed")
+    print("  Instruments: MNQ%s" % (" + MES" if MES_ENABLED else ""))
     print("  Press Ctrl+C to stop")
     print("")
 
-    compliance    = MFFUCompliance(db_path=DB_PATH)
-    trade_manager = TradeManager(db_path=DB_PATH, paper_trading=True)
-    scan_count    = 0
+    compliance       = MFFUCompliance(db_path=DB_PATH)     # shared -- combined daily loss limit
+    trade_mgr_mnq    = TradeManager(db_path=DB_PATH, paper_trading=True)
+    trade_mgr_mes    = TradeManager(db_path=DB_PATH, paper_trading=True)
+    scan_count       = 0
+
+    # Per-session tracking -- reset daily at midnight
+    taken_setups = set()   # dedup fingerprints: (instrument, direction, entry_price_int)
+    grade_counts = {"aplus_taken": 0, "a_skipped": 0, "filtered": 0}
+    _trade_date  = datetime.now(pytz.utc).astimezone(EASTERN).strftime("%Y-%m-%d")
 
     # Start dashboard in background thread
     stop_event = threading.Event()
@@ -507,29 +642,73 @@ def paper_trading_loop():
         while True:
             scan_count += 1
 
-            # Monitor open positions every cycle
-            if trade_manager.get_open_count() > 0:
+            # Midnight reset: clear dedup set and grade counters on new calendar day
+            _today = datetime.now(pytz.utc).astimezone(EASTERN).strftime("%Y-%m-%d")
+            if _today != _trade_date:
+                taken_setups.clear()
+                grade_counts = {"aplus_taken": 0, "a_skipped": 0, "filtered": 0}
+                _trade_date  = _today
+
+            # Monitor open MNQ positions
+            if trade_mgr_mnq.get_open_count() > 0:
                 try:
                     df_m5 = get_candles("M5", 5)
                     price = float(df_m5.iloc[-1]["close"]) if not df_m5.empty else 0.0
                     if price > 0:
-                        trade_manager.monitor_all_positions(price, compliance)
+                        trade_mgr_mnq.monitor_all_positions(price, compliance)
                 except Exception as e:
-                    log.warning("Position monitor error: %s", str(e))
+                    log.warning("MNQ position monitor error: %s", str(e))
 
-            # Run full signal scan
+            # Monitor open MES positions
+            if MES_ENABLED and trade_mgr_mes.get_open_count() > 0:
+                try:
+                    df_mes = get_candles_mes("M5", 5)
+                    price_mes = float(df_mes.iloc[-1]["close"]) if not df_mes.empty else 0.0
+                    if price_mes > 0:
+                        trade_mgr_mes.monitor_all_positions(price_mes, compliance)
+                except Exception as e:
+                    log.warning("MES position monitor error: %s", str(e))
+
+            from monitoring.scan_log import append as _log_scan
+
+            # MNQ scan
             try:
-                taken, summary, scan_record = _run_scan_cycle(
-                    compliance, trade_manager, paper_mode=True, scan_count=scan_count
+                taken, summary, rec = _run_scan_cycle(
+                    compliance, trade_mgr_mnq, paper_mode=True,
+                    scan_count=scan_count, instrument="MNQ",
+                    taken_setups=taken_setups, grade_counts=grade_counts,
                 )
-                from monitoring.scan_log import append as _log_scan
-                _log_scan(scan_record)
+                _log_scan(rec)
                 if taken:
                     print("  %s" % summary)
-                elif scan_count % 6 == 0:  # Print status every ~60 seconds
+                elif scan_count % 6 == 0:
                     print("  %s" % summary)
             except Exception as e:
-                log.error("Scan cycle error: %s", str(e))
+                log.error("MNQ scan cycle error: %s", str(e))
+
+            # MES scan
+            if MES_ENABLED:
+                try:
+                    taken_mes, summary_mes, rec_mes = _run_scan_cycle(
+                        compliance, trade_mgr_mes, paper_mode=True,
+                        scan_count=scan_count, instrument="MES",
+                        taken_setups=taken_setups, grade_counts=grade_counts,
+                    )
+                    _log_scan(rec_mes)
+                    if taken_mes:
+                        print("  %s" % summary_mes)
+                except Exception as e:
+                    log.error("MES scan cycle error: %s", str(e))
+
+            # Push grade counts to dashboard every cycle
+            dashboard.update_state(performance={
+                "total_trades": grade_counts["aplus_taken"],
+                "win_rate_pct": 0,
+                "total_r":      0,
+                "aplus_taken":  grade_counts["aplus_taken"],
+                "a_skipped":    grade_counts["a_skipped"],
+                "filtered":     grade_counts["filtered"],
+            })
 
             time.sleep(10)
 
@@ -563,10 +742,23 @@ def live_trading_loop():
         print("  Cancelled.")
         return
 
-    from config import DB_PATH
+    # Clean up stale signal files from any previous crashed session
+    try:
+        import os as _os
+        from config import BASE_DIR as _BASE_DIR
+        _sig_dir = _os.path.join(_BASE_DIR, "shared", "signals")
+        for _stale in ("pending.txt", "filled.txt"):
+            _stale_path = _os.path.join(_sig_dir, _stale)
+            if _os.path.exists(_stale_path):
+                _os.remove(_stale_path)
+                log.info("Cleaned up stale signal file: %s", _stale)
+    except Exception as _cleanup_err:
+        log.warning("Signal file cleanup failed: %s", _cleanup_err)
+
+    from config import DB_PATH, MES_ENABLED
     from execution.mffu_compliance import MFFUCompliance
     from execution.trade_manager import TradeManager
-    from data.nt8_reader import get_candles, is_bridge_connected
+    from data.nt8_reader import get_candles, get_candles_mes, is_bridge_connected
     from monitoring import dashboard
 
     if not is_bridge_connected():
@@ -574,9 +766,15 @@ def live_trading_loop():
         print("  Make sure NinjaKingBridge is running in NT8. Bot will proceed and wait.")
         print("")
 
-    compliance    = MFFUCompliance(db_path=DB_PATH)
-    trade_manager = TradeManager(db_path=DB_PATH, paper_trading=False)
+    compliance    = MFFUCompliance(db_path=DB_PATH)      # shared -- combined daily loss limit
+    trade_mgr_mnq = TradeManager(db_path=DB_PATH, paper_trading=False)
+    trade_mgr_mes = TradeManager(db_path=DB_PATH, paper_trading=False)
     scan_count    = 0
+
+    # Per-session tracking -- reset daily at midnight
+    taken_setups = set()   # dedup fingerprints: (instrument, direction, entry_price_int)
+    grade_counts = {"aplus_taken": 0, "a_skipped": 0, "filtered": 0}
+    _trade_date  = datetime.now(pytz.utc).astimezone(EASTERN).strftime("%Y-%m-%d")
 
     stop_event = threading.Event()
     dash_thread = threading.Thread(
@@ -587,34 +785,77 @@ def live_trading_loop():
     dash_thread.start()
     dashboard.set_bot_active(True)
 
-    print("  Live trading loop running. Ctrl+C to stop and end session.")
+    print("  Live trading loop running. Instruments: MNQ%s" % (" + MES" if MES_ENABLED else ""))
+    print("  Ctrl+C to stop and end session.")
     print("")
 
     try:
         while True:
             scan_count += 1
 
-            if trade_manager.get_open_count() > 0:
+            # Midnight reset: clear dedup set and grade counters on new calendar day
+            _today = datetime.now(pytz.utc).astimezone(EASTERN).strftime("%Y-%m-%d")
+            if _today != _trade_date:
+                taken_setups.clear()
+                grade_counts = {"aplus_taken": 0, "a_skipped": 0, "filtered": 0}
+                _trade_date  = _today
+
+            if trade_mgr_mnq.get_open_count() > 0:
                 try:
                     df_m5 = get_candles("M5", 5)
                     price = float(df_m5.iloc[-1]["close"]) if not df_m5.empty else 0.0
                     if price > 0:
-                        trade_manager.monitor_all_positions(price, compliance)
+                        trade_mgr_mnq.monitor_all_positions(price, compliance)
                 except Exception as e:
-                    log.warning("Position monitor error: %s", str(e))
+                    log.warning("MNQ position monitor error: %s", str(e))
+
+            if MES_ENABLED and trade_mgr_mes.get_open_count() > 0:
+                try:
+                    df_mes = get_candles_mes("M5", 5)
+                    price_mes = float(df_mes.iloc[-1]["close"]) if not df_mes.empty else 0.0
+                    if price_mes > 0:
+                        trade_mgr_mes.monitor_all_positions(price_mes, compliance)
+                except Exception as e:
+                    log.warning("MES position monitor error: %s", str(e))
+
+            from monitoring.scan_log import append as _log_scan
 
             try:
                 taken, summary, scan_record = _run_scan_cycle(
-                    compliance, trade_manager, paper_mode=False, scan_count=scan_count
+                    compliance, trade_mgr_mnq, paper_mode=False,
+                    scan_count=scan_count, instrument="MNQ",
+                    taken_setups=taken_setups, grade_counts=grade_counts,
                 )
-                from monitoring.scan_log import append as _log_scan
                 _log_scan(scan_record)
                 if taken:
                     print("  %s" % summary)
                 elif scan_count % 6 == 0:
                     print("  %s" % summary)
             except Exception as e:
-                log.error("Scan cycle error: %s", str(e))
+                log.error("MNQ scan cycle error: %s", str(e))
+
+            if MES_ENABLED:
+                try:
+                    taken_mes, summary_mes, rec_mes = _run_scan_cycle(
+                        compliance, trade_mgr_mes, paper_mode=False,
+                        scan_count=scan_count, instrument="MES",
+                        taken_setups=taken_setups, grade_counts=grade_counts,
+                    )
+                    _log_scan(rec_mes)
+                    if taken_mes:
+                        print("  %s" % summary_mes)
+                except Exception as e:
+                    log.error("MES scan cycle error: %s", str(e))
+
+            # Push grade counts to dashboard every cycle
+            dashboard.update_state(performance={
+                "total_trades": grade_counts["aplus_taken"],
+                "win_rate_pct": 0,
+                "total_r":      0,
+                "aplus_taken":  grade_counts["aplus_taken"],
+                "a_skipped":    grade_counts["a_skipped"],
+                "filtered":     grade_counts["filtered"],
+            })
 
             time.sleep(10)
 

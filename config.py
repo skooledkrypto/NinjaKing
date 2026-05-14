@@ -5,7 +5,7 @@ load_dotenv()
 
 # ==============================================================
 # NinjaKing Configuration
-# AI-Powered MNQ/NQ NASDAQ Futures Trading Bot
+# AI-Powered MNQ/MES NASDAQ + S&P500 Futures Trading Bot
 # Owner: Connor Kantar -- skooledkrypto/NinjaKing
 # ==============================================================
 
@@ -20,26 +20,43 @@ PROP_FIRM_MODE   = True   # MFFU evaluation active -- all compliance rules enfor
 # ACCOUNT
 # --------------------------------------------------------------
 ACCOUNT_BALANCE   = 50000.0  # MFFU evaluation starting balance
-INSTRUMENT        = "MNQ"    # MNQ = Micro E-mini NASDAQ, NQ = full
+INSTRUMENT        = "MNQ"    # Primary instrument (MNQ = Micro E-mini NASDAQ)
 ACCOUNT_CURRENCY  = "USD"
+
+# --------------------------------------------------------------
+# INSTRUMENTS
+# Both instruments use the same SMC signal stack independently.
+# Combined daily loss limit applies across all instruments.
+# --------------------------------------------------------------
+SYMBOLS        = ["MNQ", "MES"]  # Active trading instruments
+PRIMARY_SYMBOL = "MNQ"           # Primary instrument for dashboard display
+MES_ENABLED    = True            # MES: Micro E-mini S&P 500 as second instrument
 
 # --------------------------------------------------------------
 # CONTRACT SPECS
 # MNQ: $2.00 per point, 0.25 tick size = $0.50 per tick
 # NQ:  $20.00 per point, 0.25 tick size = $5.00 per tick
+# MES: $5.00 per point, 0.25 tick size = $1.25 per tick
 # --------------------------------------------------------------
 MNQ_POINT_VALUE  = 2.0    # USD per point
 NQ_POINT_VALUE   = 20.0   # USD per point
 MNQ_TICK_SIZE    = 0.25   # Points per tick
 NQ_TICK_SIZE     = 0.25   # Points per tick
+MES_POINT_VALUE  = 5.0    # USD per point
+MES_TICK_SIZE    = 0.25   # Points per tick
+MES_TICK_VALUE   = 1.25   # USD per tick
 
 # --------------------------------------------------------------
 # RISK
+# No daily trade count limit -- only MFFU risk rules apply.
+# If 5 A+ setups form and loss headroom allows, take all 5.
 # --------------------------------------------------------------
 RISK_PCT             = 0.005  # 0.5% of account per trade
+MAX_TRADES_PER_DAY   = 0      # 0 = unlimited -- only MFFU risk rules limit trading
 MAX_CONTRACTS_MNQ    = 15     # MFFU position limit for $50k MNQ
 MAX_CONTRACTS_NQ     = 3      # MFFU position limit for $50k NQ
-MAX_OPEN_POSITIONS   = 3      # Max concurrent open positions
+MAX_CONTRACTS_MES    = 6      # MFFU position limit for $50k MES
+MAX_OPEN_POSITIONS   = 3      # Max concurrent open positions per instrument
 
 # --------------------------------------------------------------
 # MFFU EVALUATION RULES -- $50k account
@@ -95,8 +112,8 @@ ORB_RANGE_LOCK_MINUTES_AFTER_OPEN = 5   # Lock at 09:35 ET
 ORB_CUTOFF_MINUTES_AFTER_OPEN     = 45  # ORB sweep must be by 10:15 ET
 
 # VWAP
-VWAP_NEAR_THRESHOLD     = 15   # Points -- entry within 15 pts = +10 confluence
-VWAP_EXTENDED_THRESHOLD = 40   # Points -- entry beyond 40 pts = -10 confluence
+VWAP_NEAR_THRESHOLD     = 30   # Points -- entry within 30 pts = +10 confluence
+VWAP_EXTENDED_THRESHOLD = 100  # Points -- entry beyond 100 pts = -10 confluence
 
 # --------------------------------------------------------------
 # CONFLUENCE SCORING
@@ -178,7 +195,10 @@ TRADOVATE_USERNAME   = os.getenv("TRADOVATE_USERNAME", "")
 TRADOVATE_PASSWORD   = os.getenv("TRADOVATE_PASSWORD", "")
 TRADOVATE_ACCOUNT_ID = os.getenv("TRADOVATE_ACCOUNT_ID", "")
 TRADOVATE_ENV        = os.getenv("TRADOVATE_ENV", "demo")  # "demo" for eval, "live" for funded
-TRADOVATE_SEC        = os.getenv("TRADOVATE_SEC", "")     # SHA-256 app secret for cid=1 auth
+TRADOVATE_SEC        = os.getenv("TRADOVATE_SEC", "")        # SHA-256 app secret for cid=1 auth
+TRADOVATE_DEVICE_ID  = os.getenv("TRADOVATE_DEVICE_ID", "")  # Stable device UUID for cid=1 auth
+TRADOVATE_CID        = os.getenv("TRADOVATE_CID", "1")        # 0=developer plain-text, 1=registered app
+TRADOVATE_TOKEN      = os.getenv("TRADOVATE_TOKEN", "")       # Static Bearer token -- last resort fallback only
 
 # --------------------------------------------------------------
 # MONITORING

@@ -18,9 +18,10 @@ def calculate_position_size(
     grade_score,
     session_info=None,
     mffu_status=None,
+    instrument="MNQ",
 ):
     """
-    Calculate MFFU-compliant MNQ position size.
+    Calculate MFFU-compliant position size for MNQ or MES.
 
     balance:       current account balance (float)
     entry:         entry price (float)
@@ -29,6 +30,7 @@ def calculate_position_size(
     grade_score:   confluence score 90-100 (int)
     session_info:  dict from session_filter (optional)
     mffu_status:   dict from mffu_compliance.get_status() (optional)
+    instrument:    "MNQ" (default) or "MES"
 
     Returns dict:
         contracts:           int
@@ -41,10 +43,19 @@ def calculate_position_size(
         risk_summary:        str (human-readable)
     """
     from config import (
-        RISK_PCT, MAX_CONTRACTS_MNQ, MNQ_POINT_VALUE,
+        RISK_PCT, MAX_CONTRACTS_MNQ, MAX_CONTRACTS_MES,
+        MNQ_POINT_VALUE, MES_POINT_VALUE,
         TP1_R, TP2_R, TP3_R,
         MFFU_TARGET_NEAR_BUFFER, MFFU_TARGET_NEAR_MULTIPLIER,
     )
+
+    instrument = (instrument or "MNQ").upper()
+    if instrument == "MES":
+        POINT_VALUE   = MES_POINT_VALUE
+        MAX_CONTRACTS = MAX_CONTRACTS_MES
+    else:
+        POINT_VALUE   = MNQ_POINT_VALUE
+        MAX_CONTRACTS = MAX_CONTRACTS_MNQ
 
     result = {
         "contracts":             1,
@@ -72,8 +83,8 @@ def calculate_position_size(
             log.warning("calculate_position_size: stop distance is zero")
             return result
 
-        # Contracts: risk_dollars / (stop_points * MNQ_POINT_VALUE)
-        raw_contracts = risk_dollars / (stop_distance * MNQ_POINT_VALUE)
+        # Contracts: risk_dollars / (stop_points * point_value)
+        raw_contracts = risk_dollars / (stop_distance * POINT_VALUE)
         contracts     = max(1, math.floor(raw_contracts))
 
         # Apply grade multiplier
@@ -104,9 +115,9 @@ def calculate_position_size(
         # Combined multiplier
         combined_mult = grade_mult * session_mult * target_mult * compliance_mult
         contracts     = max(1, math.floor(raw_contracts * combined_mult))
-        contracts     = min(contracts, MAX_CONTRACTS_MNQ)
+        contracts     = min(contracts, MAX_CONTRACTS)
 
-        actual_risk   = contracts * stop_distance * MNQ_POINT_VALUE
+        actual_risk   = contracts * stop_distance * POINT_VALUE
 
         # TP levels
         is_long     = entry > stop_loss
@@ -119,18 +130,18 @@ def calculate_position_size(
         # Human-readable summary
         direction_str = "LONG " if is_long else "SHORT"
         summary_lines = [
-            "Direction: %s | Entry: %.2f | SL: %.2f" % (direction_str, entry, stop_loss),
+            "%s | Direction: %s | Entry: %.2f | SL: %.2f" % (instrument, direction_str, entry, stop_loss),
             "Balance $%.0f | Risk %.1f%% = $%.0f" % (balance, RISK_PCT * 100, risk_dollars),
-            "Stop: %.1f pts | MNQ value: $%.0f/contract" % (
-                stop_distance, stop_distance * MNQ_POINT_VALUE),
+            "Stop: %.1f pts | %s value: $%.0f/contract" % (
+                stop_distance, instrument, stop_distance * POINT_VALUE),
             "Contracts: %d | Dollar risk: $%.0f (%.1fx combined mult)" % (
                 contracts, actual_risk, combined_mult),
             "TP1: %.2f (+%.0fpts +1.5R $%.0f)" % (
-                tp1, risk_pts * TP1_R, contracts * risk_pts * TP1_R * MNQ_POINT_VALUE),
+                tp1, risk_pts * TP1_R, contracts * risk_pts * TP1_R * POINT_VALUE),
             "TP2: %.2f (+%.0fpts +3.0R $%.0f)" % (
-                tp2, risk_pts * TP2_R, contracts * risk_pts * TP2_R * MNQ_POINT_VALUE),
+                tp2, risk_pts * TP2_R, contracts * risk_pts * TP2_R * POINT_VALUE),
             "TP3: %.2f (+%.0fpts +5.0R $%.0f)" % (
-                tp3, risk_pts * TP3_R, contracts * risk_pts * TP3_R * MNQ_POINT_VALUE),
+                tp3, risk_pts * TP3_R, contracts * risk_pts * TP3_R * POINT_VALUE),
         ]
 
         for line in summary_lines:

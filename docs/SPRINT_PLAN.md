@@ -529,6 +529,7 @@ Every sprint from Sprint 9 onward must satisfy these rules simultaneously:
 | 6 Dashboard Logging | CODE COMPLETE | Dashboard, report, live_signals built |
 | 7 Backtesting | COMPLETE | Optimized: 76.0% WR / PF 4.05 / 408 trades (25.6/mo) / +$131k on 16 months NT8 data |
 | 8 Paper Trading | READY | Awaiting NT8 connection and paper run |
+| Signal Expansion | COMPLETE | No trade count limit (MFFU rules only). MES added as second instrument. NinjaKingBridge auto-detects instrument — apply to MES chart for mes_m5/h1/h4.csv output. |
 | 9 MFFU Evaluation 1 | UPCOMING | $155/mo fee |
 | 10 Trade Account 1 | UPCOMING | 30-day validation |
 | 11 Scale to 5 | UPCOMING | $620/mo new fees |

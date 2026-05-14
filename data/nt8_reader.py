@@ -1,13 +1,19 @@
 """
 NT8 Reader -- reads candle and account data from the file-based bridge.
 
-NinjaKingBridge.cs writes:
-  shared/candles/m5.csv  -- last 500 M5 bars, overwritten each bar close
-  shared/candles/h1.csv  -- last 200 H1 bars
-  shared/candles/h4.csv  -- last 100 H4 bars
+NinjaKingBridge.cs writes (applied to MNQ chart):
+  shared/candles/mnq_m5.csv  -- last 500 M5 bars, overwritten each bar close
+  shared/candles/mnq_h1.csv  -- last 200 H1 bars
+  shared/candles/mnq_h4.csv  -- last 500 H4 bars
+  (legacy bare names m5/h1/h4.csv accepted as fallback)
+
+NinjaKingBridge.cs writes (applied to MES chart):
+  shared/candles/mes_m5.csv  -- MES M5 bars
+  shared/candles/mes_h1.csv  -- MES H1 bars
+  shared/candles/mes_h4.csv  -- MES H4 bars
 
 NinjaKingMonitor.cs writes:
-  shared/account/state.txt  -- key=value account state, updated every 30 sec
+  shared/account/state.txt   -- key=value account state, updated every 30 sec
 
 db_path parameters are accepted but ignored (kept for API compatibility).
 """
@@ -28,15 +34,31 @@ def _shared_dir():
     return os.path.join(BASE_DIR, "shared")
 
 
-def _candle_path(timeframe):
-    tf_map = {"M5": "m5.csv", "H1": "h1.csv", "H4": "h4.csv"}
-    fname = tf_map.get(timeframe.upper())
-    if not fname:
-        return None
-    return os.path.join(_shared_dir(), "candles", fname)
+def _candle_paths(timeframe, instrument="MNQ"):
+    """Return candidate CSV paths in preference order (most preferred first)."""
+    instrument = instrument.upper()
+    tf = timeframe.upper()
+    if instrument == "MES":
+        preferred = {"M5": "mes_m5.csv", "H1": "mes_h1.csv", "H4": "mes_h4.csv"}
+        candidates = [preferred.get(tf)]
+    else:
+        preferred = {"M5": "mnq_m5.csv", "H1": "mnq_h1.csv", "H4": "mnq_h4.csv"}
+        legacy    = {"M5": "m5.csv",     "H1": "h1.csv",     "H4": "h4.csv"}
+        candidates = [preferred.get(tf), legacy.get(tf)]
+    base = os.path.join(_shared_dir(), "candles")
+    return [os.path.join(base, f) for f in candidates if f]
 
 
-def get_candles(timeframe, count=200, db_path=None):
+def _candle_path(timeframe, instrument="MNQ"):
+    """Return first existing CSV path, falling back to preferred path if none exist."""
+    paths = _candle_paths(timeframe, instrument)
+    for p in paths:
+        if os.path.exists(p):
+            return p
+    return paths[0] if paths else None
+
+
+def get_candles(timeframe, count=200, db_path=None, instrument="MNQ"):
     """
     Read candles from the NT8 bridge CSV file.
     timeframe: "M5", "H1", or "H4"
@@ -45,7 +67,7 @@ def get_candles(timeframe, count=200, db_path=None):
     Columns: time, open, high, low, close, volume
     Returns empty DataFrame if file not available.
     """
-    csv_path = _candle_path(timeframe)
+    csv_path = _candle_path(timeframe, instrument)
     if not csv_path:
         log.error("get_candles: unknown timeframe %s", timeframe)
         return pd.DataFrame()
@@ -143,12 +165,17 @@ def get_account_state(db_path=None):
         return default
 
 
-def is_bridge_connected(db_path=None, max_age_minutes=5):
+def get_candles_mes(timeframe, count=200):
+    """Read MES candles from the MES bridge CSV files."""
+    return get_candles(timeframe, count, instrument="MES")
+
+
+def is_bridge_connected(db_path=None, max_age_minutes=5, instrument="MNQ"):
     """
-    Return True if shared/candles/m5.csv was modified within the last
-    max_age_minutes minutes.  False if file missing or stale.
+    Return True if the instrument's M5 CSV was modified within max_age_minutes.
+    False if file missing or stale.
     """
-    csv_path = _candle_path("M5")
+    csv_path = _candle_path("M5", instrument)
     try:
         if not os.path.exists(csv_path):
             return False
@@ -159,9 +186,14 @@ def is_bridge_connected(db_path=None, max_age_minutes=5):
         return False
 
 
-def get_candle_count(timeframe, db_path=None):
+def is_mes_bridge_connected(max_age_minutes=5):
+    """Return True if mes_m5.csv was modified within max_age_minutes."""
+    return is_bridge_connected(max_age_minutes=max_age_minutes, instrument="MES")
+
+
+def get_candle_count(timeframe, db_path=None, instrument="MNQ"):
     """Return the number of candle rows in the CSV file."""
-    csv_path = _candle_path(timeframe)
+    csv_path = _candle_path(timeframe, instrument)
     try:
         if not csv_path or not os.path.exists(csv_path):
             return 0
@@ -169,3 +201,8 @@ def get_candle_count(timeframe, db_path=None):
         return len(df)
     except Exception:
         return 0
+
+
+def get_candle_count_mes(timeframe):
+    """Return the number of MES candle rows."""
+    return get_candle_count(timeframe, instrument="MES")

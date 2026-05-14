@@ -77,6 +77,9 @@ class MFFUCompliance:
         self.eod_dd_floor      = self.starting_balance - self.max_eod_dd
         self.daily_profit_history = [] # List of daily P&L values this eval
 
+        # Track which calendar date this instance was created for (midnight reset)
+        self._session_date = _today_et()
+
         self._load_state()
 
     # ------------------------------------------------------------------
@@ -172,6 +175,39 @@ class MFFUCompliance:
     # ------------------------------------------------------------------
     # INDIVIDUAL RULE CHECKS
     # ------------------------------------------------------------------
+
+    def maybe_reset_daily(self):
+        """
+        Call at the start of every scan cycle.
+        If the calendar date has advanced since this instance was created (or last reset),
+        flush the daily P&L, update the EOD floor, save state, and start the new day clean.
+        This is the midnight auto-reset -- it fires even when the bot runs 24/7 without a
+        manual end_session() call.
+        """
+        today = _today_et()
+        if today == self._session_date:
+            return  # same day -- nothing to do
+
+        log.info(
+            "New trading day %s -- auto-resetting daily_pnl from %.2f",
+            today, self.daily_pnl
+        )
+
+        if self.daily_pnl != 0.0:
+            self.eval_days_traded += 1
+            self.daily_profit_history.append(self.daily_pnl)
+
+            # Ratchet EOD DD floor upward if balance grew
+            current_balance = self.starting_balance + self.eval_total_pnl
+            new_floor = current_balance - self.max_eod_dd
+            if new_floor > self.eod_dd_floor:
+                self.eod_dd_floor = new_floor
+                log.info("EOD DD floor ratcheted to %.2f", self.eod_dd_floor)
+
+            self._save_state()
+
+        self.daily_pnl    = 0.0
+        self._session_date = today
 
     def check_daily_loss(self):
         """

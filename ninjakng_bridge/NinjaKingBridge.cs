@@ -7,13 +7,16 @@
 // Setup in NT8:
 //   1. Copy to Documents\NinjaTrader 8\bin\Custom\Indicators\
 //   2. Compile in NT8 (Tools > Edit NinjaScript > Compile)
-//   3. Apply to MNQ M5 chart
-//   4. Set ShareDir property to C:\Users\conno\NinjaKing\shared
+//   3. Apply to MNQ M5 chart  -- writes mnq_m5.csv / mnq_h1.csv / mnq_h4.csv
+//   4. Apply to MES M5 chart  -- writes mes_m5.csv / mes_h1.csv / mes_h4.csv
+//   5. Set ShareDir property to C:\Users\conno\NinjaKing\shared on each chart
+//
+// The indicator auto-detects the chart instrument (MNQ vs MES) and writes
+// to the correct file prefix. Both charts must use the same ShareDir.
 //
 // Output files (overwritten on each bar close):
-//   shared\candles\m5.csv  -- last 500 M5 bars
-//   shared\candles\h1.csv  -- last 200 H1 bars
-//   shared\candles\h4.csv  -- last 500 H4 bars (~12 weeks of context)
+//   MNQ chart: shared\candles\mnq_m5.csv / mnq_h1.csv / mnq_h4.csv
+//   MES chart: shared\candles\mes_m5.csv / mes_h1.csv / mes_h4.csv
 
 #region Using declarations
 using System;
@@ -38,6 +41,7 @@ namespace NinjaTrader.NinjaScript.Indicators
         private string _m5Path = "";
         private string _h1Path = "";
         private string _h4Path = "";
+        private string _instrName = "MNQ";
         private bool   _initialized = false;
 
         // ------------------------------------------------------------------
@@ -60,7 +64,7 @@ namespace NinjaTrader.NinjaScript.Indicators
                 // which starves the H4 bias engine of BOS context.
                 // The chart's "Days to load" setting (set to 90+ days) controls
                 // how much history Rithmic/CME actually delivers.
-                MaximumBarsLookBack = MaximumBarsLookBackInfinite;
+                MaximumBarsLookBack = MaximumBarsLookBack.Infinite;
                 BarsRequiredToPlot  = 10;
             }
             else if (State == State.Configure)
@@ -71,15 +75,25 @@ namespace NinjaTrader.NinjaScript.Indicators
             else if (State == State.DataLoaded)
             {
                 string root = (ShareDir ?? "").TrimEnd('\\', '/');
-                _m5Path = root + @"\candles\m5.csv";
-                _h1Path = root + @"\candles\h1.csv";
-                _h4Path = root + @"\candles\h4.csv";
+
+                // Auto-detect instrument -- MNQ uses original paths (backward compat),
+                // MES uses mes_ prefix, any other instrument uses lower-case name prefix.
+                _instrName = Instrument.MasterInstrument.Name.ToUpper();
+                string prefix = "";
+                if (_instrName.Contains("MES"))
+                    prefix = "mes_";
+                else if (!_instrName.Contains("MNQ"))
+                    prefix = _instrName.ToLower().Replace(" ", "_") + "_";
+
+                _m5Path = root + @"\candles\" + prefix + "m5.csv";
+                _h1Path = root + @"\candles\" + prefix + "h1.csv";
+                _h4Path = root + @"\candles\" + prefix + "h4.csv";
 
                 try { Directory.CreateDirectory(root + @"\candles"); }
                 catch (Exception ex) { Print("NinjaKingBridge: mkdir error -- " + ex.Message); }
 
                 _initialized = true;
-                Print("NinjaKingBridge: started -- " + ShareDir);
+                Print("NinjaKingBridge: started -- " + _instrName + " -- " + ShareDir);
             }
             else if (State == State.Terminated)
             {

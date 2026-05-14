@@ -10,11 +10,10 @@ MD WebSocket: wss://md.tradovate.com/v1/websocket
 import base64
 import json
 import logging
-import random
 import threading
 import time
 import calendar
-from datetime import datetime, date, timedelta
+from datetime import datetime, date, timedelta, timezone
 
 import requests
 import pytz
@@ -71,26 +70,35 @@ def get_front_month_symbol(instrument="MNQ"):
     return "%sH%s" % (instrument, year_code)
 
 
+class _TradovateRateLimited(Exception):
+    """Raised by _try_auth when Tradovate returns a rate-limit response.
+    Signals authenticate() to stop all remaining attempts immediately."""
+    def __init__(self, wait_minutes):
+        self.wait_minutes = wait_minutes
+
+
 class TradovateClient:
     """
     Core Tradovate API client.
     One instance handles: REST auth, order placement, account reads, and the MD WebSocket.
     """
 
-    def __init__(self, username, password, account_id, env="demo"):
+    def __init__(self, username=None, password=None, account_id=None, env=None):
         """
+        All args are optional -- defaults come from config / .env.
         username:   Tradovate login name
         password:   Tradovate password
         account_id: Account spec string -- e.g. MFFUEVBLDR591073001
         env:        "demo" for evaluation accounts, "live" for funded accounts
         """
-        self._username = username
-        self._password = password
-        self._account_spec = account_id  # string account name / spec
-        self._account_id = None          # numeric ID fetched after auth
-        self._env = env
+        from config import (TRADOVATE_USERNAME, TRADOVATE_PASSWORD,
+                            TRADOVATE_ACCOUNT_ID, TRADOVATE_ENV)
+        self._username     = username   or TRADOVATE_USERNAME
+        self._password     = password   or TRADOVATE_PASSWORD
+        self._account_spec = account_id or TRADOVATE_ACCOUNT_ID
+        self._env          = env        or TRADOVATE_ENV or "demo"
 
-        self._base_url = DEMO_REST_URL if env == "demo" else LIVE_REST_URL
+        self._base_url = DEMO_REST_URL if self._env == "demo" else LIVE_REST_URL
 
         # --- Authentication state ---
         self._access_token = None
@@ -131,66 +139,167 @@ class TradovateClient:
     def authenticate(self):
         """
         Authenticate against the Tradovate REST API.
-        Stores the access token in the session headers for all future REST calls.
-        Schedules automatic re-auth before the token expires.
-        Returns the access token string, or None on failure.
+
+        Priority order (stops at first success):
+          1. enc=True cid=1  -- browser-style encryption, required for MFFU prop accounts
+          2. cid=0 plain-text demo -- developer access, no encryption
+          3. cid=0 plain-text live -- some prop accounts auth here
+          4. TRADOVATE_TOKEN  -- static Bearer token (last resort, expires ~2h)
+
+        All password methods schedule automatic re-auth 5 min before expiry.
+        Method 4 also schedules re-auth so password auth is retried before it dies.
+        Returns the access token string, or None on all failures.
         """
-        url = "%s/auth/accesstokenrequest" % self._base_url
-        # Tradovate requires the password to be reversed then Base64-encoded (enc=true flow)
-        enc_password = base64.b64encode(
-            self._password.encode("utf-8")[::-1]
-        ).decode("ascii")
+        from config import TRADOVATE_CID, TRADOVATE_DEVICE_ID, TRADOVATE_SEC, TRADOVATE_TOKEN
 
-        # chl is a random challenge number used for CSRF tracking (not part of encryption)
-        chl = str(random.randint(100000000000, 999999999999))
+        demo_url = "%s/auth/accesstokenrequest" % DEMO_REST_URL
+        live_url = "%s/auth/accesstokenrequest" % LIVE_REST_URL
 
-        from config import TRADOVATE_SEC
-        body = {
-            "name":        self._username,
-            "password":    enc_password,
-            "appId":       APP_ID,
-            "appVersion":  APP_VERSION,
-            "deviceId":    DEVICE_ID,
-            "cid":         1,
-            "sec":         TRADOVATE_SEC,
-            "environment": self._env,
-            "enc":         True,
-            "chl":         chl,
-        }
+        try:
+            # --- Attempt 1: enc=True browser-style (required for MFFU prop accounts) ---
+            if self._username and self._password and TRADOVATE_SEC:
+                device_id = TRADOVATE_DEVICE_ID or DEVICE_ID
+                data = self._try_auth(demo_url, {
+                    "name":        self._username,
+                    "password":    self._encrypt_password(self._password),
+                    "enc":         True,
+                    "appId":       APP_ID,
+                    "appVersion":  APP_VERSION,
+                    "deviceId":    device_id,
+                    "cid":         int(TRADOVATE_CID or 1),
+                    "sec":         TRADOVATE_SEC,
+                    "environment": "demo",
+                }, label="enc=True cid=1 demo")
+                if data:
+                    return self._finalize_auth(data)
+
+            # --- Attempt 2: cid=0 plain-text against demo (developer access) ---
+            if self._username and self._password:
+                data = self._try_auth(demo_url, {
+                    "name":        self._username,
+                    "password":    self._password,
+                    "appId":       "Sample App",
+                    "appVersion":  "1.0",
+                    "deviceId":    "ninjakng-device-001",
+                    "cid":         0,
+                    "sec":         "",
+                }, label="cid=0 plain demo")
+                if data:
+                    return self._finalize_auth(data)
+
+            # --- Attempt 3: cid=0 plain-text against live ---
+            if self._username and self._password:
+                data = self._try_auth(live_url, {
+                    "name":        self._username,
+                    "password":    self._password,
+                    "appId":       "Sample App",
+                    "appVersion":  "1.0",
+                    "deviceId":    "ninjakng-device-001",
+                    "cid":         0,
+                    "sec":         "",
+                }, label="cid=0 plain live")
+                if data:
+                    return self._finalize_auth(data)
+
+        except _TradovateRateLimited as rl:
+            log.warning(
+                "Rate limited -- skipping remaining password auth methods. "
+                "Falling back to static token. Retry in %d minutes.", rl.wait_minutes
+            )
+
+        # --- Attempt 3: static Bearer token (last resort) ---
+        if TRADOVATE_TOKEN:
+            log.warning(
+                "API auth failed -- falling back to static TRADOVATE_TOKEN. "
+                "Token expires ~2h. Will retry password auth before expiry."
+            )
+            self._access_token = TRADOVATE_TOKEN
+            self._session.headers.update({"Authorization": "Bearer %s" % TRADOVATE_TOKEN})
+
+            expiry = self._parse_token_expiry(TRADOVATE_TOKEN)
+            if expiry:
+                now = datetime.now(tz=timezone.utc)
+                remaining = (expiry - now).total_seconds()
+                delay = remaining - REAUTH_BUFFER_SECONDS
+                if remaining <= 0:
+                    log.error("Static TRADOVATE_TOKEN is EXPIRED -- auth will fail on next call")
+                elif delay > 60:
+                    self._schedule_reauth(delay)
+                    log.info(
+                        "Static token expires in %.0f min -- password re-auth scheduled in %.0fs",
+                        remaining / 60, delay,
+                    )
+                else:
+                    log.warning("Static token expires in %.0f minutes -- re-auth imminent", remaining / 60)
+            else:
+                log.info("Static token loaded (expiry unknown -- no auto-refresh scheduled)")
+
+            self._fetch_account_id()
+            return TRADOVATE_TOKEN
+
+        log.error(
+            "All auth methods failed. Set TRADOVATE_USERNAME + TRADOVATE_PASSWORD in .env "
+            "or add TRADOVATE_TOKEN as a last-resort fallback."
+        )
+        return None
+
+    def _encrypt_password(self, password):
+        """
+        Tradovate browser encryption: reverse the UTF-8 bytes, then base64-encode.
+        Required for enc=True auth (MFFU prop accounts reject plain-text passwords).
+        Verified against captured browser request: reversed bytes → base64 matches.
+        """
+        return base64.b64encode(password.encode("utf-8")[::-1]).decode("utf-8")
+
+    def _try_auth(self, url, body, label):
+        """
+        POST one auth request. Returns full response dict on success (contains accessToken).
+        Returns None on any failure so the caller can try the next method.
+        """
+        masked_body = dict(body)
+        if "password" in masked_body:
+            pw = str(masked_body["password"])
+            masked_body["password"] = pw[:2] + "*" * (len(pw) - 2)
+        log.debug("Auth [%s] POST %s body=%s", label, url, masked_body)
 
         try:
             resp = self._session.post(url, json=body, timeout=15)
-            resp.raise_for_status()
+            log.debug("Auth [%s] HTTP %d", label, resp.status_code)
             data = resp.json()
         except requests.RequestException as e:
-            log.error("Tradovate auth request failed: %s", str(e))
+            log.warning("Auth [%s] request failed: %s", label, str(e))
             return None
 
-        token = data.get("accessToken")
-        if not token:
-            # Rate limit exceeded -- Tradovate allows max 5 auth requests per hour
+        if not data.get("accessToken"):
+            log.debug("Auth [%s] full response: %s", label, data)
             if data.get("p-ticket") and "Rate limit" in str(data.get("p-message", "")):
                 wait_mins = data.get("p-time", 60)
                 log.error(
-                    "Tradovate rate limit exceeded -- max 5 auth requests per hour. "
-                    "Wait %d minutes before retrying.", wait_mins
+                    "Tradovate rate limit hit -- max 5 auth requests/hour. "
+                    "Skipping remaining auth methods. Wait %d minutes.", wait_mins
                 )
-            # Device not yet approved -- needs one-time approval in Tradovate portal
+                raise _TradovateRateLimited(wait_mins)
             elif data.get("p-token"):
                 log.error(
-                    "Tradovate requires device approval. "
-                    "Log into trader.tradovate.com and approve device: %s", DEVICE_ID
+                    "Device approval required for auth [%s] -- "
+                    "log into trader.tradovate.com and approve the device.", label
                 )
             else:
-                log.error("No access token in auth response: %s", str(data)[:300])
+                log.info("Auth [%s] rejected by Tradovate: %s", label, str(data)[:300])
             return None
 
-        # Store token and inject into all future requests
+        return data
+
+    def _finalize_auth(self, data):
+        """
+        Store token from a successful auth response, schedule auto-refresh, fetch account ID.
+        Returns the access token string.
+        """
+        token = data["accessToken"]
         self._access_token = token
         self._session.headers.update({"Authorization": "Bearer %s" % token})
-        log.info("Tradovate authenticated OK")
+        log.info("Token refreshed automatically")
 
-        # Parse expiry and schedule re-auth
         expiry_str = data.get("expirationTime")
         if expiry_str:
             try:
@@ -200,11 +309,10 @@ class TradovateClient:
                 delay = (expiry_dt - now_utc).total_seconds() - REAUTH_BUFFER_SECONDS
                 if delay > 60:
                     self._schedule_reauth(delay)
-                    log.info("Token expires at %s -- re-auth scheduled in %.0fs", expiry_str, delay)
+                    log.info("Token expires at %s -- re-auth in %.0fs", expiry_str, delay)
             except Exception as e:
                 log.warning("Could not parse token expiry '%s': %s", expiry_str, str(e))
 
-        # Fetch numeric account ID (needed for order placement)
         self._fetch_account_id()
         return token
 
@@ -233,6 +341,29 @@ class TradovateClient:
                 log.info("Numeric account ID: %s", self._account_id)
         except Exception as e:
             log.warning("Could not fetch numeric account ID: %s", str(e))
+
+    def _parse_token_expiry(self, token):
+        """
+        Extract expiry from a JWT Bearer token without verifying the signature.
+        Returns a UTC-aware datetime, or None if the token isn't a parseable JWT.
+        """
+        try:
+            parts = token.split('.')
+            if len(parts) != 3:
+                return None
+            # JWT payload is base64url-encoded; pad to a multiple of 4
+            padded = parts[1] + '=' * (4 - len(parts[1]) % 4)
+            claims = json.loads(base64.urlsafe_b64decode(padded))
+            exp = claims.get('exp')
+            if exp:
+                return datetime.fromtimestamp(int(exp), tz=timezone.utc)
+        except Exception:
+            pass
+        return None
+
+    @property
+    def access_token(self):
+        return self._access_token
 
     def is_authenticated(self):
         """True if we hold a valid access token."""

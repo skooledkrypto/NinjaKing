@@ -150,8 +150,10 @@ def find_fair_value_gaps(df_h1, bias):
         if age > FVG_MAX_AGE_CANDLES:
             continue
 
-        # Bullish FVG
-        if bias == "BULLISH" and float(nxt["low"]) > float(prev["high"]):
+        # Bullish FVG — detect regardless of bias direction so H1 imbalances
+        # score during H4-bullish pullbacks as well as confirmed impulses.
+        # Filled only when price passes completely through the gap zone.
+        if float(nxt["low"]) > float(prev["high"]):
             gap_low  = float(prev["high"])
             gap_high = float(nxt["low"])
             size     = gap_high - gap_low
@@ -160,7 +162,7 @@ def find_fair_value_gaps(df_h1, bias):
                 continue
 
             post_bars = df.iloc[i + 2:]
-            filled    = bool((post_bars["low"] <= gap_high).any())
+            filled    = bool((post_bars["low"] <= gap_low).any())
 
             results.append({
                 "type":        "BULLISH_FVG",
@@ -172,8 +174,8 @@ def find_fair_value_gaps(df_h1, bias):
                 "filled":      filled,
             })
 
-        # Bearish FVG
-        elif bias == "BEARISH" and float(nxt["high"]) < float(prev["low"]):
+        # Bearish FVG — same: detect regardless of bias direction.
+        elif float(nxt["high"]) < float(prev["low"]):
             gap_high = float(prev["low"])
             gap_low  = float(nxt["high"])
             size     = gap_high - gap_low
@@ -182,7 +184,7 @@ def find_fair_value_gaps(df_h1, bias):
                 continue
 
             post_bars = df.iloc[i + 2:]
-            filled    = bool((post_bars["high"] >= gap_low).any())
+            filled    = bool((post_bars["high"] >= gap_high).any())
 
             results.append({
                 "type":        "BEARISH_FVG",

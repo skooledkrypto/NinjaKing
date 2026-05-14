@@ -1,11 +1,11 @@
 # NinjaKing
-## AI-Powered MNQ/NQ NASDAQ Futures Trading Bot
+## AI-Powered MNQ + MES Futures Trading Bot
 
 **Owner:** Connor Kantar
 **GitHub:** skooledkrypto/NinjaKing (private)
-**Version:** 1.1
-**Date:** 2026-05-01
-**Market:** MNQ / NQ — Micro and Full E-mini NASDAQ 100 Futures
+**Version:** 1.2
+**Date:** 2026-05-05
+**Market:** MNQ (NASDAQ 100) + MES (S&P 500) — Micro E-mini Futures
 **Platform:** NinjaTrader 8 + Python
 **Prop Firm:** MyFundedFutures (MFFU)
 **AI:** Claude Sonnet GO/NO GO on every trade
@@ -32,25 +32,38 @@ volume for displacement validation, RSI for momentum direction.
 Claude Sonnet is the final filter — every Grade A+ setup gets a GO/NO GO review before
 any order is placed.
 
-No arbitrary trade count limit. Grade A+ quality is the only filter. Risk rules are the
-only brake.
+No daily trade count limit. If 5 A+ setups form in one day and daily loss headroom
+allows it, take all 5. Grade A+ quality and MFFU risk rules are the only filters.
+
+The same SMC stack runs independently on both MNQ and MES. Both instruments use the
+same kill zones, the same A+ threshold, and the same compliance checks. Daily loss
+limit is shared across both instruments — the same $800 stop applies to the combined
+P&L of MNQ + MES trades for the day.
 
 Built for MFFU from day one — EOD drawdown tracking, daily loss limits, and MFFU compliance
 checks are wired into every trade decision before execution.
 
 ---
 
-## Why NASDAQ Futures (MNQ/NQ)
+## Why MNQ + MES
+
+| Instrument | Daily Range | Point Value | Why |
+|------------|-------------|-------------|-----|
+| MNQ | 200–500+ pts | $2.00/pt | NASDAQ 100 — primary instrument, proven edge |
+| MES | 40–80+ pts | $5.00/pt | S&P 500 — correlated but sometimes cleaner setups |
+
+Running both instruments doubles setup opportunities while keeping the same
+SMC logic, risk rules, and compliance checks. Combined daily loss limit
+applies across both — $800 hard stop regardless of which instrument it comes from.
 
 | Reason | Detail |
 |--------|--------|
-| Daily range | 200–500+ points — constant opportunity |
-| NY Open predictability | Overnight range sweep + displacement every session |
-| SMC clarity | Institutions leave clear footprints on 5-min |
+| Double setups | MNQ and MES scan independently — same bar can fire both |
+| Same SMC patterns | Overnight sweep + displacement plays the same way |
 | Automation friendly | MFFU explicitly allows bots on evaluation AND funded |
-| Micro contracts | MNQ = $2/point — precise position sizing for any account size |
+| Micro contracts | MNQ $2/pt and MES $5/pt — precise sizing for any account |
 | EOD drawdown | MFFU uses end-of-day drawdown — intraday dips don't trigger violations |
-| 20-account scale | Same bot, same signals, 20 accounts running in parallel |
+| 20-account scale | Same signals, 20 accounts running in parallel |
 
 ---
 
@@ -522,24 +535,24 @@ per trade setup — not 20 times. Each account executes independently with its o
 
 ---
 
-## MNQ and NQ Contract Specifications
+## Contract Specifications
 
-| Spec | MNQ | NQ |
-|------|-----|----|
-| Full name | Micro E-mini Nasdaq-100 | E-mini Nasdaq-100 |
-| Exchange | CME Group | CME Group |
-| Contract value | $2 per point | $20 per point |
-| Tick size | 0.25 points | 0.25 points |
-| Tick value | $0.50 | $5.00 |
-| Trading hours | Sun 18:00–Fri 17:00 CT | Sun 18:00–Fri 17:00 CT |
-| Daily range (avg) | 200–500 points | 200–500 points |
-| Approx margin | $500–$1,500 | $5,000–$15,000 |
-| Best for | Evaluation and micro accounts | Funded $150k+ accounts |
+| Spec | MNQ | MES | NQ |
+|------|-----|-----|----|
+| Full name | Micro E-mini Nasdaq-100 | Micro E-mini S&P 500 | E-mini Nasdaq-100 |
+| Exchange | CME Group | CME Group | CME Group |
+| Contract value | $2 per point | $5 per point | $20 per point |
+| Tick size | 0.25 points | 0.25 points | 0.25 points |
+| Tick value | $0.50 | $1.25 | $5.00 |
+| Trading hours | Sun 18:00–Fri 17:00 CT | Sun 18:00–Fri 17:00 CT | Sun 18:00–Fri 17:00 CT |
+| Daily range (avg) | 200–500 points | 40–80 points | 200–500 points |
+| Approx margin | $500–$1,500 | $600–$1,800 | $5,000–$15,000 |
+| Bot status | **Active** | **Active** | Funded accounts only |
 
 **Point value examples:**
-- 10-point stop: MNQ = $20 risk | NQ = $200 risk
-- 25-point TP1 (2.5R on 10pt stop): MNQ = $50 profit | NQ = $500 profit
-- 50-point TP2 (5R): MNQ = $100 profit | NQ = $1,000 profit
+- 10-point stop: MNQ = $20 risk | MES = $50 risk | NQ = $200 risk
+- 25-point TP1 (2.5R on 10pt stop): MNQ = $50 | MES = $125 | NQ = $500
+- 50-point TP2 (5R): MNQ = $100 | MES = $250 | NQ = $1,000
 
 ---
 
@@ -562,10 +575,11 @@ per trade setup — not 20 times. Each account executes independently with its o
 
 ## Risk Rules — Non-Negotiable
 
-- Daily loss $1,000 on MFFU $50k = full stop for that account that day
+- Daily loss $1,000 on MFFU $50k = full stop for that account that day (combined MNQ + MES)
+- No daily trade count limit — only risk rules and compliance stop trading
 - EOD drawdown within $200 of MFFU floor = no new trades
-- 2 consecutive losses = 30-minute pause before resuming
-- Max 3 concurrent open positions per account
+- 2 consecutive losses per instrument = 30-minute pause on that instrument
+- Max 3 concurrent open positions per instrument (MNQ and MES tracked independently)
 - Hard stop loss placed immediately on every single trade
 - Breakeven SL moved to entry at exactly 1.0R — no exceptions
 - Never move stop loss against trade direction
