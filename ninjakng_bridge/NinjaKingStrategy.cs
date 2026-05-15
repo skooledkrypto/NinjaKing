@@ -1,8 +1,19 @@
-// NinjaKingStrategy.cs
+// NinjaKingStrategy.cs  v3 -- unmanaged bracket orders
 // NinjaTrader 8 Strategy -- NinjaKing order execution bridge.
 // Polls shared\signals\pending.txt for trade signals from Python.
 // Executes orders natively via NT8 (Rithmic/MFFU connected).
-// No Tradovate API needed. No token expiry. No rate limits.
+//
+// Architecture: UNMANAGED (IsUnmanaged = true)
+//   Entry  : SubmitOrderUnmanaged -- market order
+//   After fill (OnOrderUpdate):
+//     Stop  : SubmitOrderUnmanaged -- stop-market at _sigStop
+//     TP1   : SubmitOrderUnmanaged -- limit, 25% of position at tp1 price
+//     TP2   : SubmitOrderUnmanaged -- limit, 50% of remaining at tp2 price
+//     TP3   : SubmitOrderUnmanaged -- limit, remaining at tp3 price
+//   All four bracket orders visible as lines on the chart.
+//   When a TP fills, stop is cancelled and resubmitted with reduced qty.
+//   Breakeven: stop cancelled and resubmitted at entry price when 1R reached.
+//   Flat close 4PM ET: all bracket orders cancelled, market exit submitted.
 //
 // Setup in NT8:
 //   1. Copy to Documents\NinjaTrader 8\bin\Custom\Strategies\
@@ -26,15 +37,10 @@
 //   NK_ABCD12345678   <- signal_id
 //   21350.25          <- actual fill price
 //   2026-05-14 09:32:01
-//
-// TP management: Python calculates TP price levels, NT8 executes partials.
-//   TP1: close 25% of position at tp1 price
-//   TP2: close 50% of remaining at tp2 price
-//   TP3: close all remaining at tp3 price
-//   Breakeven: SL moves to entry when price moves 1R in our favor
 
 #region Using declarations
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.ComponentModel.DataAnnotations;
 using System.Globalization;
@@ -54,10 +60,10 @@ namespace NinjaTrader.NinjaScript.Strategies
         // ------------------------------------------------------------------
         // CONSTANTS
         // ------------------------------------------------------------------
-        private const string ENTRY_SIGNAL = "NKEntry";
         private const double POLL_INTERVAL_SECS  = 1.0;
         private const double STATE_INTERVAL_SECS = 5.0;
-        private const int    FLAT_CLOSE_HOUR     = 16;  // 4:00 PM ET
+        private const int    FLAT_CLOSE_HOUR     = 16;   // 4:00 PM ET
+        private const double MAX_STOP_POINTS     = 80.0; // NT8 price band guard
 
         // ------------------------------------------------------------------
         // FILE PATHS
@@ -86,21 +92,33 @@ namespace NinjaTrader.NinjaScript.Strategies
         private double _sigTp3;
 
         // ------------------------------------------------------------------
-        // ACTIVE POSITION STATE
+        // ORDERS
         // ------------------------------------------------------------------
-        private bool _inPosition;
-        private int  _contractsRemaining;
-        private bool _tp1Hit;
-        private bool _tp2Hit;
-        private bool _breakevenSet;
-        private bool _flatCloseSent;
+        private Order _entryOrder;
+        private Order _stopOrder;
+        private Order _tp1Order;
+        private Order _tp2Order;
+        private Order _tp3Order;
 
-        // Signal deduplication -- prevents re-executing the same signal_id
-        private System.Collections.Generic.HashSet<string> _executedSignals
-            = new System.Collections.Generic.HashSet<string>();
+        // ------------------------------------------------------------------
+        // POSITION STATE
+        // ------------------------------------------------------------------
+        private bool   _inPosition;
+        private double _actualFillPrice;
+        private int    _remainingContracts;
+        private int    _tp1Qty;
+        private int    _tp2Qty;
+        private int    _tp3Qty;
+        private bool   _tp1Hit;
+        private bool   _tp2Hit;
+        private bool   _breakevenSet;
+        private bool   _flatCloseSent;
+        private double _currentStopPrice; // tracks live stop level (updates at breakeven)
 
-        // Max stop distance enforced at the strategy level (NT8 price band limit)
-        private const double MAX_STOP_POINTS = 80.0;
+        // ------------------------------------------------------------------
+        // DEDUPLICATION
+        // ------------------------------------------------------------------
+        private HashSet<string> _executedSignals = new HashSet<string>();
 
         // ------------------------------------------------------------------
         // STATE MACHINE
@@ -110,17 +128,13 @@ namespace NinjaTrader.NinjaScript.Strategies
             if (State == State.SetDefaults)
             {
                 Name        = "NinjaKingStrategy";
-                Description = "NinjaKing execution bridge -- polls signals from Python, executes via NT8/Rithmic";
+                Description = "NinjaKing v3 -- unmanaged bracket orders via Rithmic";
                 Calculate   = Calculate.OnEachTick;
+                IsUnmanaged = true;
 
-                // NT8 will auto-exit on session close as a safety net
-                IsExitOnSessionCloseStrategy = true;
-                ExitOnSessionCloseSeconds    = 60;
-
-                BarsRequiredToTrade   = 1;
-                MaximumBarsLookBack   = MaximumBarsLookBack.TwoHundredFiftySix;
-                IsUnmanaged           = false;
-                ShareDir              = @"C:\Users\conno\NinjaKing\shared";
+                BarsRequiredToTrade = 1;
+                MaximumBarsLookBack = MaximumBarsLookBack.TwoHundredFiftySix;
+                ShareDir            = @"C:\Users\conno\NinjaKing\shared";
             }
             else if (State == State.DataLoaded)
             {
@@ -131,57 +145,111 @@ namespace NinjaTrader.NinjaScript.Strategies
                 _filledPath  = Path.Combine(signalsDir, "filled.txt");
                 _statePath   = Path.Combine(ShareDir, "account", "state.txt");
 
-                Print("NinjaKingStrategy: initialized -- ShareDir=" + ShareDir);
-                Print("NinjaKingStrategy: pending=" + _pendingPath);
+                Print("NinjaKingStrategy v3: initialized (unmanaged) -- ShareDir=" + ShareDir);
             }
             else if (State == State.Terminated)
             {
-                Print("NinjaKingStrategy: terminated");
+                Print("NinjaKingStrategy v3: terminated");
             }
         }
 
         // ------------------------------------------------------------------
-        // BAR UPDATE -- called on every tick (Calculate.OnEachTick)
+        // BAR UPDATE -- called on every tick
         // ------------------------------------------------------------------
         protected override void OnBarUpdate()
         {
-            // Only process the primary series
             if (BarsInProgress != 0) return;
             if (CurrentBar < BarsRequiredToTrade) return;
 
-            // Poll for a new signal (throttled to 1s) -- only when flat
-            if (!_inPosition && (DateTime.Now - _lastPollTime).TotalSeconds >= POLL_INTERVAL_SECS)
+            // Poll only when fully flat (no pending entry, no open position)
+            if (_entryOrder == null && !_inPosition
+                && (DateTime.Now - _lastPollTime).TotalSeconds >= POLL_INTERVAL_SECS)
             {
                 _lastPollTime = DateTime.Now;
                 PollPendingSignal();
             }
 
-            // Execute the signal that was parsed in PollPendingSignal
             if (_hasPendingSignal)
             {
                 _hasPendingSignal = false;
                 ExecuteSignal();
             }
 
-            // Manage TP / breakeven / flat-close for the active position
+            // Breakeven and flat-close are handled here; TP exits are limit orders handled by NT8
             if (_inPosition)
-            {
-                if (Position.MarketPosition == MarketPosition.Flat)
-                {
-                    // NT8 closed us (SL hit, session end, etc.)
-                    OnPositionFlattened();
-                }
-                else
-                {
-                    ManagePosition();
-                }
-            }
+                ManagePosition();
 
-            // Write state file (throttled to 5s)
             if ((DateTime.Now - _lastStateTime).TotalSeconds >= STATE_INTERVAL_SECS)
             {
                 _lastStateTime = DateTime.Now;
                 WriteStateFile();
+            }
+        }
+
+        // ------------------------------------------------------------------
+        // ORDER UPDATE -- entry fill triggers bracket placement
+        // ------------------------------------------------------------------
+        protected override void OnOrderUpdate(
+            Order order, double limitPrice, double stopPrice,
+            int quantity, int filled, double averageFillPrice,
+            OrderState orderState, DateTime time, ErrorCode error, string comment)
+        {
+            // Entry filled -- place stop + TP bracket immediately
+            if (_entryOrder != null && order == _entryOrder && orderState == OrderState.Filled)
+            {
+                _actualFillPrice = averageFillPrice;
+                _inPosition      = true;
+                PlaceBracketOrders();
+                WriteFilled("FILLED", averageFillPrice.ToString("F2", CultureInfo.InvariantCulture));
+                Print(string.Format(
+                    "NinjaKingStrategy: entry filled {0:F2} -- bracket placed stop={1:F2} tp1={2:F2} tp2={3:F2} tp3={4:F2}",
+                    averageFillPrice, _sigStop, _sigTp1, _sigTp2, _sigTp3));
+                return;
+            }
+
+            if (!_inPosition) return;
+
+            // TP1 filled -- reduce stop quantity
+            if (_tp1Order != null && order == _tp1Order && orderState == OrderState.Filled)
+            {
+                _tp1Hit             = true;
+                _remainingContracts -= _tp1Qty;
+                Print(string.Format("NinjaKingStrategy: TP1 +1.5R filled x{0} -- {1} remaining", _tp1Qty, _remainingContracts));
+                if (_remainingContracts > 0)
+                    ResubmitStop(_remainingContracts, _currentStopPrice);
+                return;
+            }
+
+            // TP2 filled -- reduce stop quantity
+            if (_tp2Order != null && order == _tp2Order && orderState == OrderState.Filled)
+            {
+                _tp2Hit             = true;
+                _remainingContracts -= _tp2Qty;
+                Print(string.Format("NinjaKingStrategy: TP2 +3.0R filled x{0} -- {1} remaining", _tp2Qty, _remainingContracts));
+                if (_remainingContracts > 0)
+                    ResubmitStop(_remainingContracts, _currentStopPrice);
+                return;
+            }
+
+            // TP3 filled -- position fully closed
+            if (_tp3Order != null && order == _tp3Order && orderState == OrderState.Filled)
+            {
+                Print("NinjaKingStrategy: TP3 +5.0R filled -- position closed");
+                CancelOrderSafe(_stopOrder);
+                ResetPositionState();
+                return;
+            }
+
+            // Stop filled -- cancel remaining TPs
+            if (_stopOrder != null && order == _stopOrder && orderState == OrderState.Filled)
+            {
+                string reason = _breakevenSet ? "BREAKEVEN" : "STOP_LOSS";
+                Print("NinjaKingStrategy: stop filled [" + reason + "] -- cancelling TPs");
+                CancelOrderSafe(_tp1Order);
+                CancelOrderSafe(_tp2Order);
+                CancelOrderSafe(_tp3Order);
+                ResetPositionState();
+                return;
             }
         }
 
@@ -195,9 +263,7 @@ namespace NinjaTrader.NinjaScript.Strategies
             try
             {
                 string[] lines = File.ReadAllLines(_pendingPath);
-
-                // Delete first -- prevents re-execution if parsing fails
-                File.Delete(_pendingPath);
+                File.Delete(_pendingPath); // delete before parsing -- prevents re-execution on parse error
 
                 if (lines.Length < 8)
                 {
@@ -230,173 +296,202 @@ namespace NinjaTrader.NinjaScript.Strategies
         }
 
         // ------------------------------------------------------------------
-        // EXECUTE SIGNAL
+        // EXECUTE SIGNAL -- submit market entry order
         // ------------------------------------------------------------------
         private void ExecuteSignal()
         {
             try
             {
-                // Fix 3: deduplicate -- never execute the same signal_id twice
+                // Deduplication
                 if (_executedSignals.Contains(_sigId))
                 {
                     Print("NinjaKingStrategy: duplicate signal ignored -- " + _sigId);
                     return;
                 }
 
-                // Fix 1: cap stop distance to avoid NT8 price band rejection
-                double stopDistance = Math.Abs(_sigEntry - _sigStop);
-                if (stopDistance > MAX_STOP_POINTS)
+                // Stop distance guard (Python also rejects, but double-check here)
+                double stopDist = Math.Abs(_sigEntry - _sigStop);
+                if (stopDist > MAX_STOP_POINTS)
                 {
                     Print(string.Format(
-                        "NinjaKingStrategy: stop too wide ({0:F1} pts > {1} max) -- signal rejected: {2}",
-                        stopDistance, MAX_STOP_POINTS, _sigId));
+                        "NinjaKingStrategy: stop too wide ({0:F1} pts > {1}) -- rejected: {2}",
+                        stopDist, MAX_STOP_POINTS, _sigId));
                     WriteFilled("ERROR", string.Format(
-                        "Stop distance {0:F1} pts exceeds max {1} pts", stopDistance, MAX_STOP_POINTS));
+                        "Stop {0:F1} pts exceeds max {1} pts", stopDist, MAX_STOP_POINTS));
                     return;
                 }
 
-                if (_sigDirection == "LONG")
-                    EnterLong(_sigContracts, ENTRY_SIGNAL);
-                else if (_sigDirection == "SHORT")
-                    EnterShort(_sigContracts, ENTRY_SIGNAL);
-                else
-                {
-                    Print("NinjaKingStrategy: unknown direction: " + _sigDirection);
-                    WriteFilled("ERROR", "Unknown direction: " + _sigDirection);
-                    return;
-                }
+                // Pre-calculate partial quantities
+                _tp1Qty = Math.Max(1, (int)Math.Round(_sigContracts * 0.25));
+                int afterTp1 = _sigContracts - _tp1Qty;
+                _tp2Qty = Math.Max(1, (int)Math.Round(afterTp1 * 0.50));
+                _tp3Qty = Math.Max(1, afterTp1 - _tp2Qty);
+                _remainingContracts = _sigContracts;
 
-                SetStopLoss(ENTRY_SIGNAL, CalculationMode.Price, _sigStop, false);
+                // Submit market entry
+                OrderAction entryAction = _sigDirection == "LONG"
+                    ? OrderAction.Buy
+                    : OrderAction.SellShort;
 
-                // Fix 2: set TP3 as the profit target so the level shows on the chart.
-                // TP1 and TP2 partials are managed manually in ManagePosition().
-                SetProfitTarget(ENTRY_SIGNAL, CalculationMode.Price, _sigTp3);
+                _entryOrder = SubmitOrderUnmanaged(
+                    0, entryAction, OrderType.Market, TimeInForce.Day,
+                    _sigContracts, 0, 0, "", "NKEntry");
 
                 _executedSignals.Add(_sigId);
-
-                _inPosition         = true;
-                _contractsRemaining = _sigContracts;
-                _tp1Hit             = false;
-                _tp2Hit             = false;
-                _breakevenSet       = false;
-                _flatCloseSent      = false;
-
-                WriteFilled("FILLED", Close[0].ToString("F2", CultureInfo.InvariantCulture));
+                _tp1Hit        = false;
+                _tp2Hit        = false;
+                _breakevenSet  = false;
+                _flatCloseSent = false;
 
                 Print(string.Format(
-                    "NinjaKingStrategy: order placed -- {0} {1} x{2} stop={3:F2} tp1={4:F2} tp2={5:F2} tp3={6:F2}",
-                    _sigDirection, _sigId, _sigContracts, _sigStop, _sigTp1, _sigTp2, _sigTp3));
+                    "NinjaKingStrategy: market entry submitted -- {0} {1} x{2} (tp1x{3} tp2x{4} tp3x{5})",
+                    _sigDirection, _sigId, _sigContracts, _tp1Qty, _tp2Qty, _tp3Qty));
             }
             catch (Exception ex)
             {
                 Print("NinjaKingStrategy: ExecuteSignal error -- " + ex.Message);
                 WriteFilled("ERROR", ex.Message);
-                _hasPendingSignal = false;
-                _inPosition       = false;
+                _entryOrder = null;
             }
         }
 
         // ------------------------------------------------------------------
-        // POSITION MANAGEMENT -- TP partials, breakeven, flat close
+        // PLACE BRACKET ORDERS -- called from OnOrderUpdate after entry fills
+        // ------------------------------------------------------------------
+        private void PlaceBracketOrders()
+        {
+            try
+            {
+                bool isLong = _sigDirection == "LONG";
+                OrderAction exit = isLong ? OrderAction.Sell : OrderAction.BuyToCover;
+
+                _currentStopPrice = _sigStop;
+
+                // Stop loss -- full position quantity
+                _stopOrder = SubmitOrderUnmanaged(
+                    0, exit, OrderType.StopMarket, TimeInForce.Day,
+                    _sigContracts, 0, _sigStop, "", "NKStop");
+
+                // TP1 -- 25% at 1.5R
+                _tp1Order = SubmitOrderUnmanaged(
+                    0, exit, OrderType.Limit, TimeInForce.Day,
+                    _tp1Qty, _sigTp1, 0, "", "NKTP1");
+
+                // TP2 -- 50% of remaining at 3.0R
+                _tp2Order = SubmitOrderUnmanaged(
+                    0, exit, OrderType.Limit, TimeInForce.Day,
+                    _tp2Qty, _sigTp2, 0, "", "NKTP2");
+
+                // TP3 -- remainder at 5.0R
+                _tp3Order = SubmitOrderUnmanaged(
+                    0, exit, OrderType.Limit, TimeInForce.Day,
+                    _tp3Qty, _sigTp3, 0, "", "NKTP3");
+            }
+            catch (Exception ex)
+            {
+                Print("NinjaKingStrategy: PlaceBracketOrders error -- " + ex.Message);
+            }
+        }
+
+        // ------------------------------------------------------------------
+        // RESUBMIT STOP -- cancel existing stop, place new one with updated qty/price
+        // ------------------------------------------------------------------
+        private void ResubmitStop(int qty, double price)
+        {
+            try
+            {
+                CancelOrderSafe(_stopOrder);
+
+                bool isLong = _sigDirection == "LONG";
+                OrderAction exit = isLong ? OrderAction.Sell : OrderAction.BuyToCover;
+
+                _stopOrder = SubmitOrderUnmanaged(
+                    0, exit, OrderType.StopMarket, TimeInForce.Day,
+                    qty, 0, price, "", "NKStop");
+
+                Print(string.Format(
+                    "NinjaKingStrategy: stop resubmitted x{0} at {1:F2}", qty, price));
+            }
+            catch (Exception ex)
+            {
+                Print("NinjaKingStrategy: ResubmitStop error -- " + ex.Message);
+            }
+        }
+
+        // ------------------------------------------------------------------
+        // MANAGE POSITION -- breakeven and flat-close only
+        // (TP exits handled automatically by NT8 via limit orders placed above)
         // ------------------------------------------------------------------
         private void ManagePosition()
         {
             double price = Close[0];
             double risk  = Math.Abs(_sigEntry - _sigStop);
 
-            // Force flat at 4:00 PM ET (use NT8 chart time which is ET for MNQ)
+            // Force flat at 4:00 PM ET
             if (!_flatCloseSent && Time[0].Hour >= FLAT_CLOSE_HOUR)
             {
                 Print("NinjaKingStrategy: 4:00 PM ET -- forcing flat");
-                if (_sigDirection == "LONG")
-                    ExitLong(0, "FlatClose", ENTRY_SIGNAL);
-                else
-                    ExitShort(0, "FlatClose", ENTRY_SIGNAL);
+                CancelOrderSafe(_stopOrder);
+                CancelOrderSafe(_tp1Order);
+                CancelOrderSafe(_tp2Order);
+                CancelOrderSafe(_tp3Order);
+
+                bool isLong = _sigDirection == "LONG";
+                OrderAction exit = isLong ? OrderAction.Sell : OrderAction.BuyToCover;
+                SubmitOrderUnmanaged(
+                    0, exit, OrderType.Market, TimeInForce.Day,
+                    _remainingContracts, 0, 0, "", "NKFlatClose");
+
                 _flatCloseSent = true;
+                ResetPositionState();
                 return;
             }
 
-            // TP1: close 25% at tp1 price
-            if (!_tp1Hit)
-            {
-                bool hit = (_sigDirection == "LONG"  && price >= _sigTp1) ||
-                           (_sigDirection == "SHORT" && price <= _sigTp1);
-                if (hit)
-                {
-                    int qty = Math.Max(1, (int)Math.Round(_sigContracts * 0.25));
-                    qty = Math.Min(qty, _contractsRemaining);
-                    if (_sigDirection == "LONG")
-                        ExitLong(qty, "TP1", ENTRY_SIGNAL);
-                    else
-                        ExitShort(qty, "TP1", ENTRY_SIGNAL);
-                    _tp1Hit              = true;
-                    _contractsRemaining -= qty;
-                    Print(string.Format(
-                        "NinjaKingStrategy: TP1 -- closed {0} contracts, {1} remaining",
-                        qty, _contractsRemaining));
-                }
-            }
-
-            // TP2: close 50% of remaining at tp2 price
-            if (_tp1Hit && !_tp2Hit)
-            {
-                bool hit = (_sigDirection == "LONG"  && price >= _sigTp2) ||
-                           (_sigDirection == "SHORT" && price <= _sigTp2);
-                if (hit)
-                {
-                    int qty = Math.Max(1, (int)Math.Round(_contractsRemaining * 0.50));
-                    if (_sigDirection == "LONG")
-                        ExitLong(qty, "TP2", ENTRY_SIGNAL);
-                    else
-                        ExitShort(qty, "TP2", ENTRY_SIGNAL);
-                    _tp2Hit              = true;
-                    _contractsRemaining -= qty;
-                    Print(string.Format(
-                        "NinjaKingStrategy: TP2 -- closed {0} contracts, {1} remaining",
-                        qty, _contractsRemaining));
-                }
-            }
-
-            // TP3: close all remaining at tp3 price
-            if (_tp1Hit && _tp2Hit)
-            {
-                bool hit = (_sigDirection == "LONG"  && price >= _sigTp3) ||
-                           (_sigDirection == "SHORT" && price <= _sigTp3);
-                if (hit)
-                {
-                    if (_sigDirection == "LONG")
-                        ExitLong(0, "TP3", ENTRY_SIGNAL);
-                    else
-                        ExitShort(0, "TP3", ENTRY_SIGNAL);
-                    Print("NinjaKingStrategy: TP3 -- closing all remaining");
-                }
-            }
-
-            // Breakeven: move SL to entry when price moves 1R in our favor
+            // Breakeven: move stop to entry when price reaches 1R in our favor
             if (!_breakevenSet && risk > 0)
             {
                 bool reached = (_sigDirection == "LONG"  && price >= _sigEntry + risk) ||
                                (_sigDirection == "SHORT" && price <= _sigEntry - risk);
                 if (reached)
                 {
-                    SetStopLoss(ENTRY_SIGNAL, CalculationMode.Price, _sigEntry, false);
-                    _breakevenSet = true;
+                    _breakevenSet     = true;
+                    _currentStopPrice = _sigEntry;
+                    ResubmitStop(_remainingContracts, _sigEntry);
                     Print(string.Format(
-                        "NinjaKingStrategy: breakeven set at {0:F2}", _sigEntry));
+                        "NinjaKingStrategy: breakeven -- stop moved to {0:F2}", _sigEntry));
                 }
             }
         }
 
         // ------------------------------------------------------------------
-        // POSITION FLATTENED (SL hit, session end, or TP3 closed us)
+        // RESET AFTER POSITION CLOSED
         // ------------------------------------------------------------------
-        private void OnPositionFlattened()
+        private void ResetPositionState()
         {
-            _inPosition = false;
+            _inPosition         = false;
+            _entryOrder         = null;
+            _stopOrder          = null;
+            _tp1Order           = null;
+            _tp2Order           = null;
+            _tp3Order           = null;
+            _remainingContracts = 0;
             Print(string.Format(
-                "NinjaKingStrategy: position flat -- tp1={0} tp2={1} be={2}",
+                "NinjaKingStrategy: position closed -- tp1={0} tp2={1} be={2}",
                 _tp1Hit, _tp2Hit, _breakevenSet));
             WriteStateFile();
+        }
+
+        // ------------------------------------------------------------------
+        // CANCEL HELPER
+        // ------------------------------------------------------------------
+        private void CancelOrderSafe(Order o)
+        {
+            try
+            {
+                if (o != null && o.OrderState == OrderState.Working)
+                    CancelOrder(o);
+            }
+            catch { }
         }
 
         // ------------------------------------------------------------------
@@ -437,11 +532,11 @@ namespace NinjaTrader.NinjaScript.Strategies
                     "unrealized_pnl={10:F2}\ncurrent_price={11:F2}\nupdated_at={12}",
                     direction,
                     Position.Quantity,
-                    _inPosition ? _sigEntry : 0.0,
-                    _inPosition ? _sigStop  : 0.0,
-                    _inPosition ? _sigTp1   : 0.0,
-                    _inPosition ? _sigTp2   : 0.0,
-                    _inPosition ? _sigTp3   : 0.0,
+                    _inPosition ? _actualFillPrice : 0.0,
+                    _inPosition ? _currentStopPrice : 0.0,
+                    _inPosition ? _sigTp1 : 0.0,
+                    _inPosition ? _sigTp2 : 0.0,
+                    _inPosition ? _sigTp3 : 0.0,
                     _breakevenSet ? "true" : "false",
                     _tp1Hit       ? "true" : "false",
                     _tp2Hit       ? "true" : "false",
@@ -449,7 +544,6 @@ namespace NinjaTrader.NinjaScript.Strategies
                     Close[0],
                     DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
 
-                // Atomic write: tmp then replace
                 string tmp = _statePath + ".tmp";
                 File.WriteAllText(tmp, content);
                 if (File.Exists(_statePath)) File.Delete(_statePath);
