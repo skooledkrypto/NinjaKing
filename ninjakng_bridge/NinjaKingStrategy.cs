@@ -63,7 +63,7 @@ namespace NinjaTrader.NinjaScript.Strategies
         private const double POLL_INTERVAL_SECS  = 1.0;
         private const double STATE_INTERVAL_SECS = 5.0;
         private const int    FLAT_CLOSE_HOUR     = 16;   // 4:00 PM ET
-        private const double MAX_STOP_POINTS     = 80.0; // NT8 price band guard
+        private const double MAX_STOP_POINTS     = 60.0; // NT8 price band guard (matches Python risk_manager)
 
         // ------------------------------------------------------------------
         // FILE PATHS

@@ -103,7 +103,7 @@ PRE_NY_SESSION_ENABLED     = True
 PRE_NY_SIZE_MULTIPLIER     = 1.0  # Full size -- validated 75.1% WR
 PRE_NY_THRESHOLD           = 92   # Stricter threshold for pre-market
 
-AFTERNOON_SESSION_ENABLED  = True
+AFTERNOON_SESSION_ENABLED  = False  # disabled -- weakest session (72.7% WR), re-enable after eval passed
 AFTERNOON_SIZE_MULTIPLIER  = 0.8  # 80% of normal size
 
 # ORB (Opening Range Breakout)

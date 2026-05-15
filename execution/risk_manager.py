@@ -83,7 +83,7 @@ def calculate_position_size(
             log.warning("calculate_position_size: stop distance is zero")
             return result
 
-        MAX_STOP_POINTS = 80
+        MAX_STOP_POINTS = 60
         if stop_distance > MAX_STOP_POINTS:
             log.warning(
                 "calculate_position_size: stop too wide (%.1f pts > %d max) — skipping setup",
