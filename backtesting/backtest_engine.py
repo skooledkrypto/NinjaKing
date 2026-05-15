@@ -417,8 +417,12 @@ class NinjaKingBacktester:
                     cached_h1_key = h1_key
                 h1_aln = cached_h1_aln
 
-                overnight = calculate_overnight_range(m5_slice)
-                setups    = scan_all_setups(m5_slice, h4_bias, overnight, tech)
+                # Pass bar_time so overnight range and ORB use the correct
+                # session date instead of datetime.now() (which is always today
+                # and causes wrong results when replaying historical data).
+                overnight = calculate_overnight_range(m5_slice, as_of_time=bar_time)
+                setups    = scan_all_setups(m5_slice, h4_bias, overnight, tech,
+                                            as_of_time=bar_time)
 
                 fs["setups_found"] += len(setups)
 
@@ -617,11 +621,13 @@ class NinjaKingBacktester:
         if bar_time.weekday() >= 5:
             return False
         m = bar_time.hour * 60 + bar_time.minute
+        from config import AFTERNOON_SESSION_ENABLED
+        afternoon_ok = AFTERNOON_SESSION_ENABLED and (13*60+30 <= m < 15*60+30)
         return (
             (3*60 <= m < 5*60) or
             (6*60+30 <= m < 9*60+30) or
             (9*60+30 <= m < 11*60+30) or
-            (13*60+30 <= m < 15*60+30)
+            afternoon_ok
         )
 
     def _get_session_info(self, bar_time):

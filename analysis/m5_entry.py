@@ -15,11 +15,14 @@ log     = logging.getLogger("ninjakng.m5_entry")
 EASTERN = pytz.timezone("America/New_York")
 
 
-def calculate_overnight_range(df_m5):
+def calculate_overnight_range(df_m5, as_of_time=None):
     """
-    Find the overnight range bars: 20:00 EST previous day to 09:30 EST today.
-    overnight_high = max high of that range
-    overnight_low  = min low of that range
+    Find the overnight range bars: 20:00 ET previous evening to 09:30 ET on
+    the given day.  overnight_high = max high, overnight_low = min low.
+
+    as_of_time: datetime with tzinfo (pass the current bar's timestamp in
+                backtest so we use the correct calendar date, not today's).
+                Leave None for live use -- defaults to datetime.now().
 
     Returns dict: high, low, range_points, valid
     """
@@ -37,17 +40,32 @@ def calculate_overnight_range(df_m5):
         else:
             df["time"] = df["time"].dt.tz_convert("America/New_York")
 
-        now   = datetime.now(pytz.utc).astimezone(EASTERN)
-        today = now.date()
+        # Use the supplied bar time for backtest; fall back to now() for live.
+        if as_of_time is not None:
+            if hasattr(as_of_time, "tzinfo") and as_of_time.tzinfo is None:
+                ref = EASTERN.localize(as_of_time)
+            else:
+                ref = as_of_time.astimezone(EASTERN) if as_of_time.tzinfo else EASTERN.localize(as_of_time)
+        else:
+            ref = datetime.now(pytz.utc).astimezone(EASTERN)
 
-        # Overnight window: 20:00 yesterday to 09:30 today
-        overnight_start = EASTERN.localize(datetime(today.year, today.month, today.day, 0, 0)) - timedelta(hours=4)
-        ny_open         = EASTERN.localize(datetime(today.year, today.month, today.day, 9, 30))
+        today = ref.date()
+
+        # Overnight window: 20:00 ET previous evening to 09:30 ET today.
+        overnight_start = EASTERN.localize(
+            datetime(today.year, today.month, today.day, 0, 0)
+        ) - timedelta(hours=4)
+        ny_open = EASTERN.localize(
+            datetime(today.year, today.month, today.day, 9, 30)
+        )
 
         overnight_bars = df[(df["time"] >= overnight_start) & (df["time"] < ny_open)]
 
         if overnight_bars.empty:
-            # Fallback: use last 30 bars before most recent
+            # Fallback: last 30 bars in the slice (live: should not happen;
+            # backtest: this fires when the slice predates today -- correct behavior
+            # is to find bars between 20:00 and 09:30 of the bar's own date,
+            # which the date-corrected window above now handles for backtest.)
             overnight_bars = df.tail(30)
 
         if overnight_bars.empty:
@@ -75,7 +93,8 @@ def _is_round_number(level, granularity=50):
     return abs(level - nearest) <= 2.0
 
 
-def detect_liquidity_sweep(df_m5, overnight_range, orb_high=0.0, orb_low=0.0):
+def detect_liquidity_sweep(df_m5, overnight_range, orb_high=0.0, orb_low=0.0,
+                           as_of_time=None):
     """
     Detect a liquidity sweep of a key level within the last 3 M5 candles.
 
@@ -85,10 +104,13 @@ def detect_liquidity_sweep(df_m5, overnight_range, orb_high=0.0, orb_low=0.0):
       - Within last 3 M5 candles
 
     Priority order for sweep targets:
-      1. ORB High / ORB Low (if before 10:15 EST)
+      1. ORB High / ORB Low (if before 10:15 EST on the bar's date)
       2. Overnight High / Low
-      3. Previous day High / Low (approximated)
-      4. Round numbers (nearest 100 or 50)
+      3. Round numbers (nearest 100 or 50)
+
+    as_of_time: datetime with tzinfo (pass bar timestamp in backtest so ORB
+                cutoff uses the correct session clock, not today's time).
+                Leave None for live use.
 
     Returns dict:
         detected, type, swept_level, wick_points,
@@ -111,9 +133,17 @@ def detect_liquidity_sweep(df_m5, overnight_range, orb_high=0.0, orb_low=0.0):
         return result
 
     try:
-        now = datetime.now(pytz.utc).astimezone(EASTERN)
-        current_minutes = now.hour * 60 + now.minute
-        orb_cutoff = 10 * 60 + 15  # 10:15 EST
+        # Use the bar's timestamp for ORB cutoff so backtest is accurate.
+        if as_of_time is not None:
+            if hasattr(as_of_time, "tzinfo") and as_of_time.tzinfo is None:
+                ref = EASTERN.localize(as_of_time)
+            else:
+                ref = as_of_time.astimezone(EASTERN)
+        else:
+            ref = datetime.now(pytz.utc).astimezone(EASTERN)
+
+        current_minutes = ref.hour * 60 + ref.minute
+        orb_cutoff = 10 * 60 + 15  # ORB bonus only available before 10:15 ET
 
         orb_active = orb_high > 0 and orb_low > 0 and current_minutes < orb_cutoff
 
@@ -648,17 +678,22 @@ def find_immediate_entry(df_m5, displacement, sweep):
     return result
 
 
-def scan_all_setups(df_m5, h4_bias, overnight_range, tech_context):
+def scan_all_setups(df_m5, h4_bias, overnight_range, tech_context, as_of_time=None):
     """
     Run the full M5 detection pipeline.
     Returns a list of all valid setups detected (each independently qualified).
+
+    as_of_time: pass the current bar's timestamp in backtest mode so ORB
+                cutoff and overnight range both use the correct session clock.
     """
     setups = []
 
     orb_high = tech_context.get("orb_high", 0.0)
     orb_low  = tech_context.get("orb_low",  0.0)
 
-    sweep = detect_liquidity_sweep(df_m5, overnight_range, orb_high, orb_low)
+    # Pass as_of_time so ORB bonus uses bar time, not today's real-world time.
+    sweep = detect_liquidity_sweep(df_m5, overnight_range, orb_high, orb_low,
+                                   as_of_time=as_of_time)
 
     if not sweep["detected"]:
         return setups

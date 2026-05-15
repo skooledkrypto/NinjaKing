@@ -322,9 +322,9 @@ def _run_scan_cycle(compliance, trade_manager, paper_mode, scan_count, instrumen
             return False, "MFFU_BLOCKED", rec
 
         # AI decision
-        # Fingerprint this setup so a NO_GO blocks it for the rest of the session
+        # Fingerprint on swept_level (static) not entry_price (recalculated each tick)
         _ai_sweep = setup.get("sweep", {}).get("type", "")
-        _ai_ep    = int(setup.get("entry_fvg", {}).get("entry_price", 0))
+        _ai_ep    = int(setup.get("sweep", {}).get("swept_level", 0))
         ai_fp     = (instr, _ai_sweep, _ai_ep)
 
         if ai_nogo_setups is not None and ai_fp in ai_nogo_setups:
@@ -333,6 +333,59 @@ def _run_scan_cycle(compliance, trade_manager, paper_mode, scan_count, instrumen
             rec.update(stage="AI_NOGO_CACHED",
                        skip_reason="AI previously rejected %s %s @%d" % (instr, _ai_sweep, _ai_ep))
             continue
+
+        # FIX 4a: log every A+ setup that reaches the AI (audit trail for GO + NOGO)
+        try:
+            from monitoring.logger import log_signal
+            _raw_bd_ai = confluence.get("breakdown", {})
+            _breakdown_ai = {
+                "h4_bias_pts":        (_raw_bd_ai.get("h4_bias_clear", 0) +
+                                       _raw_bd_ai.get("h4_strength_above_70", 0) +
+                                       _raw_bd_ai.get("h4_trade_aligns", 0) +
+                                       _raw_bd_ai.get("h4_ema_aligned", 0) +
+                                       _raw_bd_ai.get("h4_rsi_aligned", 0)),
+                "h1_ob_pts":          _raw_bd_ai.get("h1_ob_present", 0),
+                "h1_fvg_pts":         _raw_bd_ai.get("h1_fvg_present", 0),
+                "h1_choch_pts":       _raw_bd_ai.get("h1_choch_detected", 0),
+                "m5_sweep_pts":       (_raw_bd_ai.get("m5_sweep", 0) +
+                                       _raw_bd_ai.get("m5_sweep_strong_bonus", 0) +
+                                       _raw_bd_ai.get("m5_orb_bonus", 0)),
+                "m5_displacement_pts": (_raw_bd_ai.get("m5_displacement_volume", 0) +
+                                        _raw_bd_ai.get("m5_atr_validated", 0)),
+                "m5_fvg_pts":         _raw_bd_ai.get("m5_entry_fvg", 0),
+                "vwap_pts":           (_raw_bd_ai.get("vwap_near", 0) +
+                                       _raw_bd_ai.get("vwap_extended", 0)),
+                "total":              score,
+            }
+            _sweep_type_ai = setup.get("sweep", {}).get("type", "")
+            log_signal(DB_PATH, {
+                "signal_id":        "NK_AI_%s" % uuid.uuid4().hex[:12].upper(),
+                "timestamp":        datetime.now(pytz.utc).astimezone(EASTERN).strftime(
+                                        "%Y-%m-%d %H:%M:%S"),
+                "instrument":       instr,
+                "direction":        ("LONG" if _sweep_type_ai == "SWEEP_LOW"
+                                    else "SHORT" if _sweep_type_ai == "SWEEP_HIGH"
+                                    else "N/A"),
+                "confluence_score": score,
+                "grade":            grade,
+                "session":          session_info.get("zone_name", "NY_OPEN"),
+                "h4_bias":          h4_bias.get("bias", "N/A"),
+                "h1_ob_present":    int(h1_aln.get("ob_present", False)),
+                "h1_fvg_present":   int(h1_aln.get("fvg_present", False)),
+                "m5_sweep":         int(setup.get("sweep", {}).get("detected", False)),
+                "m5_orb_sweep":     int(setup.get("sweep", {}).get("orb_bonus", False)),
+                "m5_displacement":  int(setup.get("displacement", {}).get("detected", False)),
+                "vwap_distance":    tech.get("vwap_distance", None),
+                "atr_value":        tech.get("atr_m5", None),
+                "ai_decision":      "PENDING",
+                "ai_confidence":    None,
+                "ai_reasoning":     None,
+                "trade_taken":      0,
+                "skip_reason":      "AI_PENDING",
+                "breakdown":        json.dumps(_breakdown_ai),
+            })
+        except Exception as _ai_log_err:
+            log.warning("log_signal (aplus) failed: %s", str(_ai_log_err))
 
         signal_package = {
             "h4_bias":      h4_bias,
@@ -376,6 +429,21 @@ def _run_scan_cycle(compliance, trade_manager, paper_mode, scan_count, instrumen
         entry_fvg = setup.get("entry_fvg", {})
         if not entry_fvg.get("found"):
             rec.update(stage="NO_FVG", skip_reason="No valid FVG entry point")
+            continue
+
+        # FIX 2: reject if market has moved more than 10 pts from FVG entry zone
+        _live_price = float(df_m5.iloc[-1]["close"])
+        _fvg_entry  = float(entry_fvg.get("entry_price", 0))
+        _entry_gap  = abs(_live_price - _fvg_entry)
+        if _entry_gap > 10.0:
+            log.info(
+                "Entry gap too wide: live=%.2f fvg=%.2f gap=%.1f pts -- skip",
+                _live_price, _fvg_entry, _entry_gap,
+            )
+            actlog("ENTRY REJECTED: %.1f pts from FVG (>10pt limit)" % _entry_gap)
+            rec.update(stage="ENTRY_GAP_TOO_WIDE",
+                       skip_reason="live %.2f is %.1f pts from FVG %.2f" % (
+                           _live_price, _entry_gap, _fvg_entry))
             continue
 
         risk = calculate_position_size(
@@ -468,7 +536,8 @@ def _run_scan_cycle(compliance, trade_manager, paper_mode, scan_count, instrumen
                 "session":         session_info.get("zone_name", "NY_OPEN"),
             })
         except Exception as _log_err:
-            log.warning("log_trade_open failed: %s", str(_log_err))
+            log.error("log_trade_open FAILED — trade not recorded in DB: %s", str(_log_err))
+            actlog("DB ERROR: trade not logged — %s" % str(_log_err))
 
         if taken_setups is not None:
             taken_setups.add(setup_fp)
