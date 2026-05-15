@@ -95,6 +95,13 @@ namespace NinjaTrader.NinjaScript.Strategies
         private bool _breakevenSet;
         private bool _flatCloseSent;
 
+        // Signal deduplication -- prevents re-executing the same signal_id
+        private System.Collections.Generic.HashSet<string> _executedSignals
+            = new System.Collections.Generic.HashSet<string>();
+
+        // Max stop distance enforced at the strategy level (NT8 price band limit)
+        private const double MAX_STOP_POINTS = 80.0;
+
         // ------------------------------------------------------------------
         // STATE MACHINE
         // ------------------------------------------------------------------
@@ -229,6 +236,25 @@ namespace NinjaTrader.NinjaScript.Strategies
         {
             try
             {
+                // Fix 3: deduplicate -- never execute the same signal_id twice
+                if (_executedSignals.Contains(_sigId))
+                {
+                    Print("NinjaKingStrategy: duplicate signal ignored -- " + _sigId);
+                    return;
+                }
+
+                // Fix 1: cap stop distance to avoid NT8 price band rejection
+                double stopDistance = Math.Abs(_sigEntry - _sigStop);
+                if (stopDistance > MAX_STOP_POINTS)
+                {
+                    Print(string.Format(
+                        "NinjaKingStrategy: stop too wide ({0:F1} pts > {1} max) -- signal rejected: {2}",
+                        stopDistance, MAX_STOP_POINTS, _sigId));
+                    WriteFilled("ERROR", string.Format(
+                        "Stop distance {0:F1} pts exceeds max {1} pts", stopDistance, MAX_STOP_POINTS));
+                    return;
+                }
+
                 if (_sigDirection == "LONG")
                     EnterLong(_sigContracts, ENTRY_SIGNAL);
                 else if (_sigDirection == "SHORT")
@@ -242,6 +268,12 @@ namespace NinjaTrader.NinjaScript.Strategies
 
                 SetStopLoss(ENTRY_SIGNAL, CalculationMode.Price, _sigStop, false);
 
+                // Fix 2: set TP3 as the profit target so the level shows on the chart.
+                // TP1 and TP2 partials are managed manually in ManagePosition().
+                SetProfitTarget(ENTRY_SIGNAL, CalculationMode.Price, _sigTp3);
+
+                _executedSignals.Add(_sigId);
+
                 _inPosition         = true;
                 _contractsRemaining = _sigContracts;
                 _tp1Hit             = false;
@@ -252,8 +284,8 @@ namespace NinjaTrader.NinjaScript.Strategies
                 WriteFilled("FILLED", Close[0].ToString("F2", CultureInfo.InvariantCulture));
 
                 Print(string.Format(
-                    "NinjaKingStrategy: order placed -- {0} {1} x{2} stop={3:F2}",
-                    _sigDirection, _sigId, _sigContracts, _sigStop));
+                    "NinjaKingStrategy: order placed -- {0} {1} x{2} stop={3:F2} tp1={4:F2} tp2={5:F2} tp3={6:F2}",
+                    _sigDirection, _sigId, _sigContracts, _sigStop, _sigTp1, _sigTp2, _sigTp3));
             }
             catch (Exception ex)
             {

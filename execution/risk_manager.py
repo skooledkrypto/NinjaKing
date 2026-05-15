@@ -83,6 +83,14 @@ def calculate_position_size(
             log.warning("calculate_position_size: stop distance is zero")
             return result
 
+        MAX_STOP_POINTS = 80
+        if stop_distance > MAX_STOP_POINTS:
+            log.warning(
+                "calculate_position_size: stop too wide (%.1f pts > %d max) — skipping setup",
+                stop_distance, MAX_STOP_POINTS,
+            )
+            return result
+
         # Contracts: risk_dollars / (stop_points * point_value)
         raw_contracts = risk_dollars / (stop_distance * POINT_VALUE)
         contracts     = max(1, math.floor(raw_contracts))
