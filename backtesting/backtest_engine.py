@@ -398,6 +398,10 @@ class NinjaKingBacktester:
             try:
                 tech = get_technical_context(h4_slice, m5_slice, None)
 
+                # ATR filter: ATR >= 25 pts → stop ~37+ pts → may exceed NT8 40pt hard limit
+                if float(tech.get("atr_m5", 0.0)) >= 25.0:
+                    continue
+
                 # Cache H4 bias -- recalculate only when the H4 slice advances
                 h4_key = h4_slice.iloc[-1]["time"] if not h4_slice.empty else None
                 if h4_key != cached_h4_key:

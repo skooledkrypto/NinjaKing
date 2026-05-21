@@ -1,5 +1,5 @@
-direction=LONG
-contracts=1
+direction=FLAT
+contracts=0
 entry=0.00
 stop=0.00
 tp1=0.00
@@ -8,6 +8,6 @@ tp3=0.00
 breakeven=false
 tp1_hit=false
 tp2_hit=false
-unrealized_pnl=-172.50
-current_price=29290.75
-updated_at=2026-05-15 12:29:59
+unrealized_pnl=0.00
+current_price=29233.25
+updated_at=2026-05-21 08:14:58

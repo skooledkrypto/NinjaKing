@@ -36,6 +36,21 @@ def actlog(msg):
     print("[%s EDT] %s" % (ts, msg), flush=True)
 
 
+def _check_strategy_heartbeat():
+    """Return (ok, message). ok=False if heartbeat missing or older than 2 min."""
+    try:
+        from config import BASE_DIR
+        hb_path = os.path.join(BASE_DIR, "shared", "signals", "strategy_heartbeat.txt")
+        if not os.path.exists(hb_path):
+            return False, "strategy_heartbeat.txt not found"
+        age = time.time() - os.path.getmtime(hb_path)
+        if age > 120:
+            return False, "strategy_heartbeat.txt is %.0f seconds old (>2 min)" % age
+        return True, "ok (last heartbeat %.0fs ago)" % age
+    except Exception as e:
+        return False, "heartbeat check error: %s" % str(e)
+
+
 def startup_checks():
     ok = True
 
@@ -113,9 +128,22 @@ def _get_current_price(df_m5):
     return float(df_m5.iloc[-1]["close"])
 
 
+def _classify_ai_rejection(reasoning):
+    """Return 'timing' or 'structural' from AI rejection reasoning text."""
+    r = reasoning.lower()
+    if (("entry" in r and "missed" in r)
+            or "price has already moved" in r
+            or "price has not reached" in r
+            or "above current price" in r
+            or "below current price" in r
+            or "wait" in r):
+        return "timing"
+    return "structural"
+
+
 def _run_scan_cycle(compliance, trade_manager, paper_mode, scan_count, instrument="MNQ",
                     taken_setups=None, grade_counts=None, in_kill_zone_flag=False,
-                    ai_nogo_setups=None):
+                    ai_nogo_setups=None, ai_timing_cooldowns=None):
     """
     One full scan cycle for a single instrument.
     Returns (signal_taken: bool, stage: str, scan_record: dict)
@@ -209,6 +237,17 @@ def _run_scan_cycle(compliance, trade_manager, paper_mode, scan_count, instrumen
     rec["premium_discount"] = h4_bias.get("premium_discount", "N/A")
     rec["atr_m5"]           = tech.get("atr_m5", 0.0)
     rec["regime"]           = tech.get("market_regime", "N/A")
+
+    # ATR pre-filter: ATR * 1.5 is the typical stop distance
+    # ATR >= 25 pts → stop ~37+ pts → safe.  ATR >= 25 pts → stop ~37+ pts may exceed 40pt NT8 limit
+    # Only trade when ATR < 25 pts.  Current environment: ATR 40+ pts → skip entirely
+    _atr_now = float(tech.get("atr_m5", 0.0))
+    if _atr_now >= 25.0:
+        _expected_stop = round(_atr_now * 1.5, 1)
+        actlog("ATR too high — %.1f pts (stop ~%.0f pts) — skipping setup" % (_atr_now, _expected_stop))
+        rec.update(stage="ATR_TOO_HIGH",
+                   skip_reason="ATR %.1f pts >= 25pt max (expected stop ~%.0f pts)" % (_atr_now, _expected_stop))
+        return False, "ATR_TOO_HIGH", rec
 
     mffu_status = compliance.get_status()
 
@@ -330,9 +369,25 @@ def _run_scan_cycle(compliance, trade_manager, paper_mode, scan_count, instrumen
         if ai_nogo_setups is not None and ai_fp in ai_nogo_setups:
             log.info("AI nogo cache: %s %s @%d already rejected this session -- skip",
                      instr, _ai_sweep, _ai_ep)
+            actlog("AI structural rejection — blocked for session")
             rec.update(stage="AI_NOGO_CACHED",
-                       skip_reason="AI previously rejected %s %s @%d" % (instr, _ai_sweep, _ai_ep))
+                       skip_reason="AI structural rejection: %s %s @%d blocked for session" % (
+                           instr, _ai_sweep, _ai_ep))
             continue
+
+        if ai_timing_cooldowns is not None and ai_fp in ai_timing_cooldowns:
+            _elapsed   = time.time() - ai_timing_cooldowns[ai_fp]
+            _remaining = 300.0 - _elapsed
+            if _remaining > 0:
+                _mins_left = int(_remaining / 60) + 1
+                log.info("AI timing cooldown: %s %s @%d -- retry in %dm",
+                         instr, _ai_sweep, _ai_ep, _mins_left)
+                actlog("AI timing rejection — retry in %dm" % _mins_left)
+                rec.update(stage="AI_TIMING_COOLDOWN",
+                           skip_reason="Timing cooldown — retry in %dm" % _mins_left)
+                continue
+            else:
+                del ai_timing_cooldowns[ai_fp]
 
         # FIX 4a: log every A+ setup that reaches the AI (audit trail for GO + NOGO)
         try:
@@ -408,14 +463,28 @@ def _run_scan_cycle(compliance, trade_manager, paper_mode, scan_count, instrumen
         actlog("AI decision: %s confidence=%d%%" % (ai["decision"], ai.get("confidence", 0)))
 
         if ai["decision"] != "GO":
-            log.info("AI: %s confidence=%d -- %s", ai["decision"], ai["confidence"], ai["reasoning"])
-            if ai_nogo_setups is not None:
-                ai_nogo_setups.add(ai_fp)
-                log.info("AI nogo cached: %s %s @%d blocked for session", instr, _ai_sweep, _ai_ep)
-            rec.update(stage="AI_NOGO",
-                       skip_reason="AI=%s conf=%d: %s" % (
-                           ai["decision"], ai["confidence"],
-                           str(ai.get("reasoning", ""))[:80]))
+            _reasoning     = str(ai.get("reasoning", ""))
+            _reject_type   = _classify_ai_rejection(_reasoning)
+            log.info("AI: %s confidence=%d (%s) -- %s",
+                     ai["decision"], ai["confidence"], _reject_type, _reasoning)
+            if _reject_type == "timing":
+                if ai_timing_cooldowns is not None:
+                    ai_timing_cooldowns[ai_fp] = time.time()
+                    log.info("AI timing rejection cached: %s %s @%d -- retry in 5m",
+                             instr, _ai_sweep, _ai_ep)
+                actlog("AI timing rejection — retry in 5m")
+                rec.update(stage="AI_NOGO",
+                           skip_reason="AI=%s conf=%d (timing — retry): %s" % (
+                               ai["decision"], ai["confidence"], _reasoning[:80]))
+            else:
+                if ai_nogo_setups is not None:
+                    ai_nogo_setups.add(ai_fp)
+                    log.info("AI structural rejection cached: %s %s @%d blocked for session",
+                             instr, _ai_sweep, _ai_ep)
+                actlog("AI structural rejection — blocked for session")
+                rec.update(stage="AI_NOGO",
+                           skip_reason="AI=%s conf=%d (structural — session block): %s" % (
+                               ai["decision"], ai["confidence"], _reasoning[:80]))
             continue
 
         if ai["confidence"] < AI_CONFIDENCE_THRESHOLD * 100:
@@ -539,6 +608,39 @@ def _run_scan_cycle(compliance, trade_manager, paper_mode, scan_count, instrumen
             log.error("log_trade_open FAILED — trade not recorded in DB: %s", str(_log_err))
             actlog("DB ERROR: trade not logged — %s" % str(_log_err))
 
+        try:
+            from monitoring.trade_journal import log_trade as _journal_log
+            _now_et = datetime.now(pytz.utc).astimezone(EASTERN)
+            _journal_log({
+                "date":          _now_et.strftime("%Y-%m-%d"),
+                "time":          _now_et.strftime("%H:%M"),
+                "instrument":    instr,
+                "direction":     direction,
+                "contracts":     risk["contracts"],
+                "entry_price":   "%.2f" % fill_price,
+                "exit_price":    "",
+                "stop_loss":     "%.2f" % entry_fvg["stop_loss"],
+                "tp1":           "%.2f" % risk["tp1_price"],
+                "tp2":           "%.2f" % risk["tp2_price"],
+                "tp3":           "%.2f" % risk["tp3_price"],
+                "pnl_dollars":   "",
+                "pnl_r":         "",
+                "result":        "",
+                "score":         confluence["total_score"],
+                "ai_confidence": ai["confidence"],
+                "ai_reasoning":  str(ai.get("reasoning", ""))[:200],
+                "session":       session_info.get("zone_name", ""),
+                "pattern_type":  setup.get("sweep", {}).get("type", ""),
+                "sweep_level":   "%.2f" % setup.get("sweep", {}).get("swept_level", 0) if setup.get("sweep", {}).get("swept_level") else "",
+                "vwap_distance": "%.1f" % tech.get("vwap_distance", 0) if tech.get("vwap_distance") is not None else "",
+                "h4_bias":       h4_bias.get("bias", ""),
+                "h1_obs":        h1_aln.get("ob_count", ""),
+                "exit_reason":   "",
+                "notes":         "",
+            })
+        except Exception as _jlog_err:
+            log.warning("trade_journal log failed: %s", str(_jlog_err))
+
         if taken_setups is not None:
             taken_setups.add(setup_fp)
 
@@ -623,9 +725,10 @@ def _trading_loop(paper_mode):
     trade_mgr_mes = TradeManager(db_path=DB_PATH, paper_trading=paper_mode)
     scan_count    = 0
 
-    taken_setups   = set()
-    ai_nogo_setups = set()  # setups AI rejected -- blocked for the rest of the session
-    grade_counts   = {"aplus_taken": 0, "a_skipped": 0, "filtered": 0}
+    taken_setups        = set()
+    ai_nogo_setups      = set()   # structural rejections — blocked for the session
+    ai_timing_cooldowns = {}      # timing rejections — fingerprint -> epoch seconds, 5-min block
+    grade_counts        = {"aplus_taken": 0, "a_skipped": 0, "filtered": 0}
     _trade_date  = datetime.now(pytz.utc).astimezone(EASTERN).strftime("%Y-%m-%d")
 
     # State tracking for kill zone transitions and log throttle
@@ -670,6 +773,7 @@ def _trading_loop(paper_mode):
             if _today != _trade_date:
                 taken_setups.clear()
                 ai_nogo_setups.clear()
+                ai_timing_cooldowns.clear()
                 grade_counts = {"aplus_taken": 0, "a_skipped": 0, "filtered": 0}
                 _trade_date  = _today
                 actlog("New trading day — daily P&L reset")
@@ -740,6 +844,7 @@ def _trading_loop(paper_mode):
                     taken_setups=taken_setups, grade_counts=grade_counts,
                     in_kill_zone_flag=now_in_kz,
                     ai_nogo_setups=ai_nogo_setups,
+                    ai_timing_cooldowns=ai_timing_cooldowns,
                 )
                 _log_scan(rec)
             except Exception as e:
@@ -757,6 +862,7 @@ def _trading_loop(paper_mode):
                         taken_setups=taken_setups, grade_counts=grade_counts,
                         in_kill_zone_flag=now_in_kz,
                         ai_nogo_setups=ai_nogo_setups,
+                        ai_timing_cooldowns=ai_timing_cooldowns,
                     )
                     _log_scan(rec_mes)
                 except Exception as e:
@@ -794,6 +900,34 @@ def live_trading_loop():
 
     actlog("LIVE TRADING MODE — real orders will be placed on MFFU account")
     actlog("Make sure NinjaTrader 8 is running and connected to Rithmic")
+
+    hb_ok, hb_msg = _check_strategy_heartbeat()
+    if not hb_ok:
+        print("")
+        print("  " + "=" * 60)
+        print("  WARNING: NT8 Strategy heartbeat not detected!")
+        print("  " + "=" * 60)
+        print("  %s" % hb_msg)
+        print("")
+        print("  Make sure NinjaKingStrategy is ENABLED on both")
+        print("  MNQ and MES charts in NinjaTrader 8.")
+        print("")
+        print("  Steps to fix:")
+        print("    1. Open NinjaTrader 8")
+        print("    2. Right-click the MNQ M5 chart")
+        print("    3. Strategies > NinjaKingStrategy > Enable")
+        print("    4. Repeat for MES M5 chart if using MES")
+        print("    5. Wait 30 seconds for heartbeat to appear")
+        print("  " + "=" * 60)
+        print("")
+        try:
+            input("  Press Enter to continue anyway, or Ctrl+C to fix NT8 first: ")
+        except (KeyboardInterrupt, EOFError):
+            actlog("Cancelled — fix NT8 strategy and restart")
+            return
+    else:
+        actlog("NT8 Strategy heartbeat OK — %s" % hb_msg)
+
     confirm = input("  Type CONFIRM to proceed: ").strip()
     if confirm != "CONFIRM":
         actlog("Cancelled")

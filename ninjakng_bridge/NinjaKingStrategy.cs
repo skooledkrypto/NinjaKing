@@ -63,7 +63,7 @@ namespace NinjaTrader.NinjaScript.Strategies
         private const double POLL_INTERVAL_SECS  = 1.0;
         private const double STATE_INTERVAL_SECS = 5.0;
         private const int    FLAT_CLOSE_HOUR     = 16;   // 4:00 PM ET
-        private const double MAX_STOP_POINTS     = 60.0; // NT8 price band guard (matches Python risk_manager)
+        private const double MAX_STOP_POINTS     = 40.0; // conservative NT8 hard limit -- Python rejects >50, CS rejects >40
 
         // ------------------------------------------------------------------
         // FILE PATHS
@@ -71,12 +71,15 @@ namespace NinjaTrader.NinjaScript.Strategies
         private string _pendingPath;
         private string _filledPath;
         private string _statePath;
+        private string _heartbeatPath;
 
         // ------------------------------------------------------------------
         // TIMING
         // ------------------------------------------------------------------
-        private DateTime _lastPollTime  = DateTime.MinValue;
-        private DateTime _lastStateTime = DateTime.MinValue;
+        private DateTime _lastPollTime      = DateTime.MinValue;
+        private DateTime _lastStateTime     = DateTime.MinValue;
+        private DateTime _lastHeartbeatTime = DateTime.MinValue;
+        private const double HEARTBEAT_INTERVAL_SECS = 30.0;
 
         // ------------------------------------------------------------------
         // PENDING SIGNAL (parsed from file, executed next OnBarUpdate)
@@ -141,9 +144,10 @@ namespace NinjaTrader.NinjaScript.Strategies
                 string signalsDir = Path.Combine(ShareDir, "signals");
                 try { Directory.CreateDirectory(signalsDir); } catch { }
 
-                _pendingPath = Path.Combine(signalsDir, "pending.txt");
-                _filledPath  = Path.Combine(signalsDir, "filled.txt");
-                _statePath   = Path.Combine(ShareDir, "account", "state.txt");
+                _pendingPath   = Path.Combine(signalsDir, "pending.txt");
+                _filledPath    = Path.Combine(signalsDir, "filled.txt");
+                _heartbeatPath = Path.Combine(signalsDir, "strategy_heartbeat.txt");
+                _statePath     = Path.Combine(ShareDir, "account", "state.txt");
 
                 Print("NinjaKingStrategy v3: initialized (unmanaged) -- ShareDir=" + ShareDir);
             }
@@ -184,6 +188,12 @@ namespace NinjaTrader.NinjaScript.Strategies
                 _lastStateTime = DateTime.Now;
                 WriteStateFile();
             }
+
+            if ((DateTime.Now - _lastHeartbeatTime).TotalSeconds >= HEARTBEAT_INTERVAL_SECS)
+            {
+                _lastHeartbeatTime = DateTime.Now;
+                WriteHeartbeat();
+            }
         }
 
         // ------------------------------------------------------------------
@@ -204,6 +214,17 @@ namespace NinjaTrader.NinjaScript.Strategies
                 Print(string.Format(
                     "NinjaKingStrategy: entry filled {0:F2} -- bracket placed stop={1:F2} tp1={2:F2} tp2={3:F2} tp3={4:F2}",
                     averageFillPrice, _sigStop, _sigTp1, _sigTp2, _sigTp3));
+                return;
+            }
+
+            // Entry rejected or cancelled -- clear _entryOrder so next signal can be polled
+            if (_entryOrder != null && order == _entryOrder
+                && (orderState == OrderState.Cancelled || orderState == OrderState.Rejected))
+            {
+                string reason = string.Format("Entry order {0} -- signal {1}", orderState.ToString(), _sigId);
+                Print("NinjaKingStrategy: " + reason);
+                WriteFilled("ERROR", reason);
+                _entryOrder = null;
                 return;
             }
 
@@ -309,23 +330,26 @@ namespace NinjaTrader.NinjaScript.Strategies
                     return;
                 }
 
-                // Stop distance guard (Python also rejects, but double-check here)
+                // Hard stop distance check -- reject, never silently adjust
                 double stopDist = Math.Abs(_sigEntry - _sigStop);
                 if (stopDist > MAX_STOP_POINTS)
                 {
                     Print(string.Format(
-                        "NinjaKingStrategy: stop too wide ({0:F1} pts > {1}) -- rejected: {2}",
+                        "NinjaKingStrategy: Stop distance {0:F1} pts exceeds {1}pt max -- REJECTED: {2}",
                         stopDist, MAX_STOP_POINTS, _sigId));
                     WriteFilled("ERROR", string.Format(
-                        "Stop {0:F1} pts exceeds max {1} pts", stopDist, MAX_STOP_POINTS));
+                        "Stop distance {0:F1} pts exceeds {1}pt max", stopDist, MAX_STOP_POINTS));
                     return;
                 }
 
-                // Pre-calculate partial quantities
+                // Pre-calculate partial quantities.
+                // tp2/tp3 can be 0 for small positions (1-2 contracts); those orders are skipped.
                 _tp1Qty = Math.Max(1, (int)Math.Round(_sigContracts * 0.25));
                 int afterTp1 = _sigContracts - _tp1Qty;
-                _tp2Qty = Math.Max(1, (int)Math.Round(afterTp1 * 0.50));
-                _tp3Qty = Math.Max(1, afterTp1 - _tp2Qty);
+                _tp2Qty = afterTp1 > 1
+                    ? Math.Max(1, (int)Math.Round(afterTp1 * 0.50))
+                    : afterTp1;                        // 0 or 1
+                _tp3Qty = Math.Max(0, afterTp1 - _tp2Qty);  // 0 is valid
                 _remainingContracts = _sigContracts;
 
                 // Submit market entry
@@ -334,7 +358,7 @@ namespace NinjaTrader.NinjaScript.Strategies
                     : OrderAction.SellShort;
 
                 _entryOrder = SubmitOrderUnmanaged(
-                    0, entryAction, OrderType.Market, TimeInForce.Day,
+                    0, entryAction, OrderType.Market,
                     _sigContracts, 0, 0, "", "NKEntry");
 
                 _executedSignals.Add(_sigId);
@@ -369,23 +393,25 @@ namespace NinjaTrader.NinjaScript.Strategies
 
                 // Stop loss -- full position quantity
                 _stopOrder = SubmitOrderUnmanaged(
-                    0, exit, OrderType.StopMarket, TimeInForce.Day,
+                    0, exit, OrderType.StopMarket,
                     _sigContracts, 0, _sigStop, "", "NKStop");
 
-                // TP1 -- 25% at 1.5R
+                // TP1 -- always at least 1 contract
                 _tp1Order = SubmitOrderUnmanaged(
-                    0, exit, OrderType.Limit, TimeInForce.Day,
+                    0, exit, OrderType.Limit,
                     _tp1Qty, _sigTp1, 0, "", "NKTP1");
 
-                // TP2 -- 50% of remaining at 3.0R
-                _tp2Order = SubmitOrderUnmanaged(
-                    0, exit, OrderType.Limit, TimeInForce.Day,
-                    _tp2Qty, _sigTp2, 0, "", "NKTP2");
+                // TP2 -- only if afterTp1 qty remains
+                _tp2Order = _tp2Qty > 0
+                    ? SubmitOrderUnmanaged(0, exit, OrderType.Limit,
+                          _tp2Qty, _sigTp2, 0, "", "NKTP2")
+                    : null;
 
-                // TP3 -- remainder at 5.0R
-                _tp3Order = SubmitOrderUnmanaged(
-                    0, exit, OrderType.Limit, TimeInForce.Day,
-                    _tp3Qty, _sigTp3, 0, "", "NKTP3");
+                // TP3 -- only if qty remains after TP1+TP2
+                _tp3Order = _tp3Qty > 0
+                    ? SubmitOrderUnmanaged(0, exit, OrderType.Limit,
+                          _tp3Qty, _sigTp3, 0, "", "NKTP3")
+                    : null;
             }
             catch (Exception ex)
             {
@@ -406,7 +432,7 @@ namespace NinjaTrader.NinjaScript.Strategies
                 OrderAction exit = isLong ? OrderAction.Sell : OrderAction.BuyToCover;
 
                 _stopOrder = SubmitOrderUnmanaged(
-                    0, exit, OrderType.StopMarket, TimeInForce.Day,
+                    0, exit, OrderType.StopMarket,
                     qty, 0, price, "", "NKStop");
 
                 Print(string.Format(
@@ -439,7 +465,7 @@ namespace NinjaTrader.NinjaScript.Strategies
                 bool isLong = _sigDirection == "LONG";
                 OrderAction exit = isLong ? OrderAction.Sell : OrderAction.BuyToCover;
                 SubmitOrderUnmanaged(
-                    0, exit, OrderType.Market, TimeInForce.Day,
+                    0, exit, OrderType.Market,
                     _remainingContracts, 0, 0, "", "NKFlatClose");
 
                 _flatCloseSent = true;
@@ -511,6 +537,21 @@ namespace NinjaTrader.NinjaScript.Strategies
             catch (Exception ex)
             {
                 Print("NinjaKingStrategy: WriteFilled error -- " + ex.Message);
+            }
+        }
+
+        private void WriteHeartbeat()
+        {
+            try
+            {
+                string content = string.Format("{0}|ENABLED|{1}",
+                    DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"),
+                    Instrument.MasterInstrument.Name);
+                File.WriteAllText(_heartbeatPath, content);
+            }
+            catch (Exception ex)
+            {
+                Print("NinjaKingStrategy: WriteHeartbeat error -- " + ex.Message);
             }
         }
 

@@ -276,13 +276,15 @@ def _fetch_live_data():
         # H1 structure (computed directly)
         "h1": {},
         # Bridge / NT8 status
-        "bridge_age_secs":   None,
-        "bridge_ok":         False,
-        "bridge_status":     "OFF",      # OK / DELAYED / STALE / OFF
-        "mes_bridge_ok":     False,
-        "mes_bridge_status": "OFF",
-        "nt8_status":        "OFF",      # ACTIVE / CHECK NT8 / OFF
-        "signals_active":    False,
+        "bridge_age_secs":       None,
+        "bridge_ok":             False,
+        "bridge_status":         "OFF",      # OK / DELAYED / STALE / OFF
+        "mes_bridge_ok":         False,
+        "mes_bridge_status":     "OFF",
+        "nt8_status":            "OFF",      # ACTIVE / CHECK NT8 / OFF
+        "strategy_enabled":      False,      # heartbeat fresh
+        "strategy_heartbeat_age": None,      # seconds since last heartbeat
+        "signals_active":        False,
         "mnq_bar_count":     0,
         "mes_bar_count":     0,
         # Session
@@ -331,10 +333,15 @@ def _fetch_live_data():
                     d["nt8_status"]    = "CHECK NT8"
                 break
 
-        # Signals folder
+        # Signals folder + strategy heartbeat
         sig_dir = os.path.join(BASE_DIR, "shared", "signals")
         if os.path.isdir(sig_dir):
             d["signals_active"] = True
+            hb_path = os.path.join(sig_dir, "strategy_heartbeat.txt")
+            if os.path.exists(hb_path):
+                hb_age = _now - os.path.getmtime(hb_path)
+                d["strategy_heartbeat_age"] = hb_age
+                d["strategy_enabled"]       = hb_age <= 120
 
         from data.nt8_reader import get_candles, get_candles_mes, is_mes_bridge_connected
 
@@ -724,14 +731,16 @@ def _build_performance(trades_today, sig_activity, sess_pnl):
 
 
 def _build_bridge(live):
-    """Bridge + NT8 strategy + AI — 1 data row."""
+    """Bridge + NT8 strategy + AI — 2 data rows."""
     t = _section("BRIDGE + AI")
 
-    mnq_status = live["bridge_status"]
-    mes_status = live["mes_bridge_status"]
-    nt8_status = live["nt8_status"]
-    age_s      = live["bridge_age_secs"]
-    sig_active = live["signals_active"]
+    mnq_status   = live["bridge_status"]
+    mes_status   = live["mes_bridge_status"]
+    nt8_status   = live["nt8_status"]
+    age_s        = live["bridge_age_secs"]
+    sig_active   = live["signals_active"]
+    strat_ok     = live["strategy_enabled"]
+    strat_age    = live["strategy_heartbeat_age"]
 
     _COL = {
         "OK":        "bold green",
@@ -764,6 +773,22 @@ def _build_bridge(live):
     row.append("   AI: %s  Ready" % model, style="dim")
 
     t.add_row("Status:", row)
+
+    strat_row = Text()
+    strat_row.append_text(_dot(strat_ok))
+    if strat_ok:
+        strat_row.append("NT8 Strategy ENABLED", style="bold green")
+        if strat_age is not None:
+            strat_row.append(" (heartbeat %s)" % _age_str(strat_age), style="dim")
+    elif strat_age is not None:
+        strat_row.append("NT8 Strategy DISABLED", style="bold red")
+        strat_row.append(" — last heartbeat %s — CHECK NT8!" % _age_str(strat_age),
+                         style="bold red")
+    else:
+        strat_row.append("NT8 Strategy DISABLED", style="bold red")
+        strat_row.append(" — no heartbeat received — CHECK NT8!", style="bold red")
+
+    t.add_row("Strategy:", strat_row)
     return t
 
 

@@ -23,12 +23,23 @@ import pytz
 
 log     = logging.getLogger("ninjakng.signal_writer")
 EASTERN = pytz.timezone("America/New_York")
+MAX_NT8_STOP_POINTS = 50  # NT8 hard price band limit for MNQ prop sim accounts
 
 
 def _shared_dir():
     from config import BASE_DIR
     return os.path.join(BASE_DIR, "shared")
 
+
+def _heartbeat_ok():
+    """Return (ok, message). ok=False if heartbeat file missing or older than 2 minutes."""
+    hb_path = os.path.join(_shared_dir(), "signals", "strategy_heartbeat.txt")
+    if not os.path.exists(hb_path):
+        return False, "strategy_heartbeat.txt not found — NinjaKingStrategy may be disabled"
+    age = time.time() - os.path.getmtime(hb_path)
+    if age > 120:
+        return False, "strategy_heartbeat.txt is %.0fs old (>2 min) — NinjaKingStrategy not responding" % age
+    return True, "ok"
 
 
 def write_signal(
@@ -86,9 +97,33 @@ def write_signal(
 
     os.makedirs(signals_dir, exist_ok=True)
 
+    # Guard: NT8 strategy must be alive before we hand it an order
+    hb_ok, hb_msg = _heartbeat_ok()
+    if not hb_ok:
+        result["status"] = "ERROR"
+        result["error"]  = "NT8 Strategy not responding: %s" % hb_msg
+        log.error("!!! NT8 STRATEGY HEARTBEAT FAILED: %s", hb_msg)
+        log.error("!!! Is NinjaKingStrategy ENABLED on the MNQ/MES chart in NT8? !!!")
+        return result
+
     # Remove stale filled.txt so we don't accidentally read a previous signal's ack
     if os.path.exists(filled_path):
         os.remove(filled_path)
+
+    # Hard reject if stop exceeds NT8 price band limit -- do NOT cap and trade
+    stop_distance = abs(entry_price - stop_loss)
+    log.info(
+        "Stop distance: entry=%.2f stop=%.2f distance=%.1f pts (max=%d)",
+        entry_price, stop_loss, stop_distance, MAX_NT8_STOP_POINTS,
+    )
+    if stop_distance > MAX_NT8_STOP_POINTS:
+        result["status"] = "ERROR"
+        result["error"]  = (
+            "Stop distance %.1f pts exceeds NT8 limit of %d pts — REJECTED (entry=%.2f stop=%.2f)"
+            % (stop_distance, MAX_NT8_STOP_POINTS, entry_price, stop_loss)
+        )
+        log.error("!!! TRADE REJECTED: %s", result["error"])
+        return result
 
     # Write the signal file -- 8 lines, plain text, invariant decimal format
     payload = "\n".join([
@@ -102,14 +137,23 @@ def write_signal(
         "%.2f" % tp3,
     ])
 
+    # Write atomically: tmp → rename so NT8 never reads a partial payload
+    tmp_path = pending_path + ".tmp"
     try:
-        with open(pending_path, "w") as f:
+        with open(tmp_path, "w") as f:
             f.write(payload)
+        if os.path.exists(pending_path):
+            os.remove(pending_path)
+        os.rename(tmp_path, pending_path)
         log.info("Signal written to pending.txt: %s", signal_id)
     except Exception as e:
         result["status"] = "ERROR"
         result["error"]  = "Could not write pending.txt: %s" % str(e)
         log.error(result["error"])
+        try:
+            os.remove(tmp_path)
+        except OSError:
+            pass
         return result
 
     # Wait up to 10 seconds for NinjaKingStrategy to acknowledge
