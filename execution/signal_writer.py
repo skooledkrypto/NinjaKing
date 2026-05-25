@@ -23,7 +23,7 @@ import pytz
 
 log     = logging.getLogger("ninjakng.signal_writer")
 EASTERN = pytz.timezone("America/New_York")
-MAX_NT8_STOP_POINTS = 50  # NT8 hard price band limit for MNQ prop sim accounts
+MAX_NT8_STOP_POINTS = 20  # prop firm price band limit -- must match risk_manager and NinjaKingStrategy
 
 
 def _shared_dir():
@@ -146,6 +146,21 @@ def write_signal(
             os.remove(pending_path)
         os.rename(tmp_path, pending_path)
         log.info("Signal written to pending.txt: %s", signal_id)
+        log.info(
+            "pending.txt content:\n"
+            "  signal_id:   %s\n"
+            "  direction:   %s\n"
+            "  contracts:   %d\n"
+            "  entry_price: %.2f\n"
+            "  stop_loss:   %.2f  <-- %.1f pts from entry\n"
+            "  tp1:         %.2f\n"
+            "  tp2:         %.2f\n"
+            "  tp3:         %.2f",
+            signal_id, direction, contracts,
+            entry_price,
+            stop_loss, abs(entry_price - stop_loss),
+            tp1, tp2, tp3,
+        )
     except Exception as e:
         result["status"] = "ERROR"
         result["error"]  = "Could not write pending.txt: %s" % str(e)

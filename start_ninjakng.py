@@ -548,6 +548,10 @@ def _run_scan_cycle(compliance, trade_manager, paper_mode, scan_count, instrumen
 
         actlog("Position sized: %dx %s %s @ %.0f" % (
             risk["contracts"], instr, direction, entry_fvg["entry_price"]))
+        actlog("Stop: %.2f (%.1fpts from entry)  TP1: %.2f  TP2: %.2f  TP3: %.2f" % (
+            entry_fvg["stop_loss"],
+            abs(entry_fvg["entry_price"] - entry_fvg["stop_loss"]),
+            risk["tp1_price"], risk["tp2_price"], risk["tp3_price"]))
 
         # EXECUTE
         signal = write_signal(

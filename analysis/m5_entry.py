@@ -420,7 +420,7 @@ def find_entry_fvg(df_m5, displacement, sweep):
                     entry_price = float((fvg_high + fvg_low) / 2)
 
                     atr_val   = float(calculate_atr(df_m5, 14).iloc[-1])
-                    stop_loss = float(swept_level - atr_val * ATR_STOP_MULTIPLIER)
+                    stop_loss = float(swept_level - max(5.0, atr_val * ATR_STOP_MULTIPLIER))
 
                     risk_pts  = float(entry_price - stop_loss)
                     if risk_pts <= 0:
@@ -446,7 +446,7 @@ def find_entry_fvg(df_m5, displacement, sweep):
                     entry_price = float((fvg_high + fvg_low) / 2)
 
                     atr_val   = float(calculate_atr(df_m5, 14).iloc[-1])
-                    stop_loss = float(swept_level + atr_val * ATR_STOP_MULTIPLIER)
+                    stop_loss = float(swept_level + max(5.0, atr_val * ATR_STOP_MULTIPLIER))
 
                     risk_pts  = float(stop_loss - entry_price)
                     if risk_pts <= 0:
@@ -516,7 +516,7 @@ def find_ob_entry(df_m5, displacement, sweep):
 
         atr_val  = float(calculate_atr(df_m5, 14).iloc[-1])
         if direction == "BEARISH":
-            stop_loss = swept_level + atr_val * ATR_STOP_MULTIPLIER
+            stop_loss = swept_level + max(5.0, atr_val * ATR_STOP_MULTIPLIER)
             risk_pts  = stop_loss - entry_price
             if risk_pts <= 0:
                 return result
@@ -530,7 +530,7 @@ def find_ob_entry(df_m5, displacement, sweep):
                 "rr_to_tp3": round(entry_price - risk_pts * TP3_R, 2),
             })
         else:
-            stop_loss = swept_level - atr_val * ATR_STOP_MULTIPLIER
+            stop_loss = swept_level - max(5.0, atr_val * ATR_STOP_MULTIPLIER)
             risk_pts  = entry_price - stop_loss
             if risk_pts <= 0:
                 return result
@@ -586,7 +586,7 @@ def find_50pct_entry(df_m5, displacement, sweep):
 
         atr_val  = float(calculate_atr(df_m5, 14).iloc[-1])
         if direction == "BEARISH":
-            stop_loss = swept_level + atr_val * ATR_STOP_MULTIPLIER
+            stop_loss = swept_level + max(5.0, atr_val * ATR_STOP_MULTIPLIER)
             risk_pts  = stop_loss - entry_price
             if risk_pts <= 0:
                 return result
@@ -600,7 +600,7 @@ def find_50pct_entry(df_m5, displacement, sweep):
                 "rr_to_tp3": round(entry_price - risk_pts * TP3_R, 2),
             })
         else:
-            stop_loss = swept_level - atr_val * ATR_STOP_MULTIPLIER
+            stop_loss = swept_level - max(5.0, atr_val * ATR_STOP_MULTIPLIER)
             risk_pts  = entry_price - stop_loss
             if risk_pts <= 0:
                 return result
@@ -645,7 +645,7 @@ def find_immediate_entry(df_m5, displacement, sweep):
 
         atr_val = float(calculate_atr(df_m5, 14).iloc[-1])
         if direction == "BEARISH":
-            stop_loss = swept_level + atr_val * ATR_STOP_MULTIPLIER
+            stop_loss = swept_level + max(5.0, atr_val * ATR_STOP_MULTIPLIER)
             risk_pts  = stop_loss - entry_price
             if risk_pts <= 0:
                 return result
@@ -659,7 +659,7 @@ def find_immediate_entry(df_m5, displacement, sweep):
                 "rr_to_tp3": round(entry_price - risk_pts * TP3_R, 2),
             })
         else:
-            stop_loss = swept_level - atr_val * ATR_STOP_MULTIPLIER
+            stop_loss = swept_level - max(5.0, atr_val * ATR_STOP_MULTIPLIER)
             risk_pts  = entry_price - stop_loss
             if risk_pts <= 0:
                 return result
