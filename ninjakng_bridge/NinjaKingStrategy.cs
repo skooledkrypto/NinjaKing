@@ -45,6 +45,7 @@ using System.ComponentModel;
 using System.ComponentModel.DataAnnotations;
 using System.Globalization;
 using System.IO;
+using System.Timers;
 using System.Xml.Serialization;
 using NinjaTrader.Cbi;
 using NinjaTrader.Data;
@@ -63,7 +64,7 @@ namespace NinjaTrader.NinjaScript.Strategies
         private const double POLL_INTERVAL_SECS  = 1.0;
         private const double STATE_INTERVAL_SECS = 5.0;
         private const int    FLAT_CLOSE_HOUR     = 16;   // 4:00 PM ET
-        private const double MAX_STOP_POINTS     = 40.0; // conservative NT8 hard limit -- Python rejects >50, CS rejects >40
+        private const double MAX_STOP_POINTS     = 20.0; // prop firm price band limit -- hard reject above 20pts
 
         // ------------------------------------------------------------------
         // FILE PATHS
@@ -80,6 +81,12 @@ namespace NinjaTrader.NinjaScript.Strategies
         private DateTime _lastStateTime     = DateTime.MinValue;
         private DateTime _lastHeartbeatTime = DateTime.MinValue;
         private const double HEARTBEAT_INTERVAL_SECS = 30.0;
+
+        // ------------------------------------------------------------------
+        // TIMER (FIX 1 -- heartbeat fires independently of bar updates)
+        // ------------------------------------------------------------------
+        private System.Timers.Timer _heartbeatTimer;
+        private string              _instrumentName;
 
         // ------------------------------------------------------------------
         // PENDING SIGNAL (parsed from file, executed next OnBarUpdate)
@@ -144,15 +151,30 @@ namespace NinjaTrader.NinjaScript.Strategies
                 string signalsDir = Path.Combine(ShareDir, "signals");
                 try { Directory.CreateDirectory(signalsDir); } catch { }
 
-                _pendingPath   = Path.Combine(signalsDir, "pending.txt");
-                _filledPath    = Path.Combine(signalsDir, "filled.txt");
-                _heartbeatPath = Path.Combine(signalsDir, "strategy_heartbeat.txt");
-                _statePath     = Path.Combine(ShareDir, "account", "state.txt");
+                _pendingPath    = Path.Combine(signalsDir, "pending.txt");
+                _filledPath     = Path.Combine(signalsDir, "filled.txt");
+                _heartbeatPath  = Path.Combine(signalsDir, "strategy_heartbeat.txt");
+                _statePath      = Path.Combine(ShareDir, "account", "state.txt");
+                _instrumentName = Instrument.MasterInstrument.Name;
 
                 Print("NinjaKingStrategy v3: initialized (unmanaged) -- ShareDir=" + ShareDir);
             }
+            else if (State == State.Realtime)
+            {
+                _heartbeatTimer           = new System.Timers.Timer(30000);
+                _heartbeatTimer.Elapsed  += OnHeartbeatTimerElapsed;
+                _heartbeatTimer.AutoReset = true;
+                _heartbeatTimer.Start();
+                Print("NinjaKingStrategy v3: heartbeat timer started (30s interval)");
+            }
             else if (State == State.Terminated)
             {
+                if (_heartbeatTimer != null)
+                {
+                    _heartbeatTimer.Stop();
+                    _heartbeatTimer.Dispose();
+                    _heartbeatTimer = null;
+                }
                 Print("NinjaKingStrategy v3: terminated");
             }
         }
@@ -230,25 +252,39 @@ namespace NinjaTrader.NinjaScript.Strategies
 
             if (!_inPosition) return;
 
-            // TP1 filled -- reduce stop quantity
+            // TP1 filled -- soft breakeven: move stop to entry - 5pts (LONG) / entry + 5pts (SHORT)
             if (_tp1Order != null && order == _tp1Order && orderState == OrderState.Filled)
             {
                 _tp1Hit             = true;
                 _remainingContracts -= _tp1Qty;
                 Print(string.Format("NinjaKingStrategy: TP1 +1.5R filled x{0} -- {1} remaining", _tp1Qty, _remainingContracts));
                 if (_remainingContracts > 0)
-                    ResubmitStop(_remainingContracts, _currentStopPrice);
+                {
+                    bool   isLong = _sigDirection == "LONG";
+                    double softBe = isLong ? _sigEntry - 5.0 : _sigEntry + 5.0;
+                    _breakevenSet     = true;
+                    _currentStopPrice = softBe;
+                    ResubmitStop(_remainingContracts, softBe);
+                    Print(string.Format(
+                        "NinjaKingStrategy: soft breakeven -- stop moved to {0:F2} ({1} entry {2:F2} -5pt buffer)",
+                        softBe, isLong ? "LONG" : "SHORT", _sigEntry));
+                }
                 return;
             }
 
-            // TP2 filled -- reduce stop quantity
+            // TP2 filled -- trail stop to TP1 level to lock in profit on remaining contracts
             if (_tp2Order != null && order == _tp2Order && orderState == OrderState.Filled)
             {
                 _tp2Hit             = true;
                 _remainingContracts -= _tp2Qty;
                 Print(string.Format("NinjaKingStrategy: TP2 +3.0R filled x{0} -- {1} remaining", _tp2Qty, _remainingContracts));
                 if (_remainingContracts > 0)
-                    ResubmitStop(_remainingContracts, _currentStopPrice);
+                {
+                    _currentStopPrice = _sigTp1;
+                    ResubmitStop(_remainingContracts, _sigTp1);
+                    Print(string.Format(
+                        "NinjaKingStrategy: TP2 hit -- trailing stop to TP1 level {0:F2}", _sigTp1));
+                }
                 return;
             }
 
@@ -257,6 +293,23 @@ namespace NinjaTrader.NinjaScript.Strategies
             {
                 Print("NinjaKingStrategy: TP3 +5.0R filled -- position closed");
                 CancelOrderSafe(_stopOrder);
+                ResetPositionState();
+                return;
+            }
+
+            // Stop order rejected by NT8 -- price band violation
+            if (_stopOrder != null && order == _stopOrder && orderState == OrderState.Rejected)
+            {
+                Print("NinjaKingStrategy: stop order REJECTED by NT8 -- price band violation");
+                WriteFilled("ERROR|STOP_REJECTED|price_band", "Stop order rejected by NT8 broker");
+                CancelOrderSafe(_tp1Order);
+                CancelOrderSafe(_tp2Order);
+                CancelOrderSafe(_tp3Order);
+                bool isLong2 = _sigDirection == "LONG";
+                OrderAction exitEmerg = isLong2 ? OrderAction.Sell : OrderAction.BuyToCover;
+                SubmitOrderUnmanaged(0, exitEmerg, OrderType.Market,
+                    _remainingContracts, 0, 0, "", "NKEmergencyExit");
+                _stopOrder = null;
                 ResetPositionState();
                 return;
             }
@@ -473,18 +526,20 @@ namespace NinjaTrader.NinjaScript.Strategies
                 return;
             }
 
-            // Breakeven: move stop to entry when price reaches 1R in our favor
+            // Breakeven: move stop to entry - 5pts (LONG) / entry + 5pts (SHORT) when 1R reached
             if (!_breakevenSet && risk > 0)
             {
                 bool reached = (_sigDirection == "LONG"  && price >= _sigEntry + risk) ||
                                (_sigDirection == "SHORT" && price <= _sigEntry - risk);
                 if (reached)
                 {
+                    bool   beIsLong = _sigDirection == "LONG";
+                    double softBe   = beIsLong ? _sigEntry - 5.0 : _sigEntry + 5.0;
                     _breakevenSet     = true;
-                    _currentStopPrice = _sigEntry;
-                    ResubmitStop(_remainingContracts, _sigEntry);
+                    _currentStopPrice = softBe;
+                    ResubmitStop(_remainingContracts, softBe);
                     Print(string.Format(
-                        "NinjaKingStrategy: breakeven -- stop moved to {0:F2}", _sigEntry));
+                        "NinjaKingStrategy: soft breakeven -- stop moved to {0:F2} (5pt buffer)", softBe));
                 }
             }
         }
@@ -523,6 +578,12 @@ namespace NinjaTrader.NinjaScript.Strategies
         // ------------------------------------------------------------------
         // FILE HELPERS
         // ------------------------------------------------------------------
+        // Timer callback -- fires every 30s independent of bar updates (FIX 1)
+        private void OnHeartbeatTimerElapsed(object sender, System.Timers.ElapsedEventArgs e)
+        {
+            WriteHeartbeat();
+        }
+
         private void WriteFilled(string status, string detail)
         {
             try
@@ -546,7 +607,7 @@ namespace NinjaTrader.NinjaScript.Strategies
             {
                 string content = string.Format("{0}|ENABLED|{1}",
                     DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"),
-                    Instrument.MasterInstrument.Name);
+                    _instrumentName ?? "MNQ");
                 File.WriteAllText(_heartbeatPath, content);
             }
             catch (Exception ex)

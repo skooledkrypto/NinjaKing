@@ -500,19 +500,20 @@ def _run_scan_cycle(compliance, trade_manager, paper_mode, scan_count, instrumen
             rec.update(stage="NO_FVG", skip_reason="No valid FVG entry point")
             continue
 
-        # FIX 2: reject if market has moved more than 10 pts from FVG entry zone
+        # reject if market has moved too far from FVG entry zone: 20pt min, scales with ATR
         _live_price = float(df_m5.iloc[-1]["close"])
         _fvg_entry  = float(entry_fvg.get("entry_price", 0))
         _entry_gap  = abs(_live_price - _fvg_entry)
-        if _entry_gap > 10.0:
+        _max_gap    = max(20.0, _atr_now * 0.75)
+        if _entry_gap > _max_gap:
             log.info(
-                "Entry gap too wide: live=%.2f fvg=%.2f gap=%.1f pts -- skip",
-                _live_price, _fvg_entry, _entry_gap,
+                "Entry gap too wide: live=%.2f fvg=%.2f gap=%.1f pts (max %.1f) -- skip",
+                _live_price, _fvg_entry, _entry_gap, _max_gap,
             )
-            actlog("ENTRY REJECTED: %.1f pts from FVG (>10pt limit)" % _entry_gap)
+            actlog("ENTRY REJECTED: %.1f pts from FVG (>%.0fpt limit)" % (_entry_gap, _max_gap))
             rec.update(stage="ENTRY_GAP_TOO_WIDE",
-                       skip_reason="live %.2f is %.1f pts from FVG %.2f" % (
-                           _live_price, _entry_gap, _fvg_entry))
+                       skip_reason="live %.2f is %.1f pts from FVG %.2f (max %.1fpt)" % (
+                           _live_price, _entry_gap, _fvg_entry, _max_gap))
             continue
 
         risk = calculate_position_size(
@@ -603,6 +604,10 @@ def _run_scan_cycle(compliance, trade_manager, paper_mode, scan_count, instrumen
                 "ai_confidence":   ai["confidence"],
                 "ai_reasoning":    str(ai.get("reasoning", ""))[:500],
                 "session":         session_info.get("zone_name", "NY_OPEN"),
+                "pattern_type":    setup.get("sweep", {}).get("type", None),
+                "vwap_distance":   tech.get("vwap_distance", None),
+                "market_regime":   tech.get("market_regime", None),
+                "paper_trade":     1 if paper_mode else 0,
             })
         except Exception as _log_err:
             log.error("log_trade_open FAILED — trade not recorded in DB: %s", str(_log_err))
