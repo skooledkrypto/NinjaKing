@@ -64,7 +64,7 @@ namespace NinjaTrader.NinjaScript.Strategies
         private const double POLL_INTERVAL_SECS  = 1.0;
         private const double STATE_INTERVAL_SECS = 5.0;
         private const int    FLAT_CLOSE_HOUR     = 16;   // 4:00 PM ET
-        private const double MAX_STOP_POINTS     = 20.0; // prop firm price band limit -- hard reject above 20pts
+        private const double MAX_STOP_POINTS     = 30.0; // prop firm price band limit -- hard reject above 30pts
 
         // ------------------------------------------------------------------
         // FILE PATHS
