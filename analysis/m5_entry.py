@@ -714,25 +714,13 @@ def scan_all_setups(df_m5, h4_bias, overnight_range, tech_context, as_of_time=No
                 entry_fvg = alt
                 break
 
-    # Validate sweep depth and stop distance before accepting setup
+    # Minimum stop distance gate -- 5pt floor (formula already guarantees this via max(5, ATR*0.5))
     if entry_fvg.get("found"):
-        _swept     = float(sweep.get("swept_level", 0))
-        _ep        = entry_fvg["entry_price"]
-        _sl        = entry_fvg["stop_loss"]
-        _depth     = abs(_ep - _swept)
-        _stop_dist = abs(_ep - _sl)
-
-        if _depth < 15.0:
+        _stop_dist = abs(entry_fvg["entry_price"] - entry_fvg["stop_loss"])
+        if _stop_dist < 5.0:
             log.info(
-                "Sweep too shallow -- swept level %.2f is %.1fpts from entry %.2f -- skip",
-                _swept, _depth, _ep,
-            )
-            return setups
-
-        if _stop_dist < 8.0:
-            log.info(
-                "Stop only %.1fpts from entry %.2f (min 8pt) -- too tight -- skip",
-                _stop_dist, _ep,
+                "Stop only %.1fpts from entry -- too tight -- skip",
+                _stop_dist,
             )
             return setups
 

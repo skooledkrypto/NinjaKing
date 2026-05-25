@@ -23,7 +23,7 @@ import pytz
 
 log     = logging.getLogger("ninjakng.signal_writer")
 EASTERN = pytz.timezone("America/New_York")
-MAX_NT8_STOP_POINTS = 30  # prop firm price band limit -- must match risk_manager and NinjaKingStrategy
+MAX_NT8_STOP_POINTS = 40  # must match risk_manager and NinjaKingStrategy
 
 
 def _shared_dir():
