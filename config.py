@@ -158,12 +158,12 @@ CONSECUTIVE_LOSS_PAUSE_MINUTES = 30  # Minutes to pause
 
 # Breakeven and TP levels (in R multiples)
 BREAKEVEN_TRIGGER_R = 1.0   # Move SL to entry when +1.0R
-TP1_R               = 1.5   # Close 25% at +1.5R
-TP2_R               = 3.0   # Close 50% of remaining at +3.0R
-TP3_R               = 5.0   # Close final 25% at +5.0R
-TP1_CLOSE_PCT       = 0.25  # Close 25% at TP1
-TP2_CLOSE_PCT       = 0.50  # Close 50% of remaining at TP2
-TP3_CLOSE_PCT       = 1.00  # Close all remaining at TP3
+TP1_R               = 1.5   # Close 100% at +1.5R (single target)
+TP2_R               = 3.0   # Kept for signal file format; NT8 only uses TP1
+TP3_R               = 5.0   # Kept for signal file format; NT8 only uses TP1
+TP1_CLOSE_PCT       = 1.00  # Close 100% at TP1 -- single target, clean exit
+TP2_CLOSE_PCT       = 0.50  # Unused by NT8 -- kept for future reference
+TP3_CLOSE_PCT       = 1.00  # Unused by NT8 -- kept for future reference
 
 # --------------------------------------------------------------
 # AI SETTINGS

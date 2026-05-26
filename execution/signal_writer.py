@@ -23,7 +23,7 @@ import pytz
 
 log     = logging.getLogger("ninjakng.signal_writer")
 EASTERN = pytz.timezone("America/New_York")
-MAX_NT8_STOP_POINTS = 40  # must match risk_manager and NinjaKingStrategy
+MAX_NT8_STOP_POINTS = 20  # must match risk_manager and NinjaKingStrategy
 
 
 def _shared_dir():
@@ -119,7 +119,7 @@ def write_signal(
     if stop_distance > MAX_NT8_STOP_POINTS:
         result["status"] = "ERROR"
         result["error"]  = (
-            "Stop distance %.1f pts exceeds NT8 limit of %d pts — REJECTED (entry=%.2f stop=%.2f)"
+            "Stop distance %.1f pts exceeds NT8 limit of %d pts (MFFU band) — REJECTED (entry=%.2f stop=%.2f)"
             % (stop_distance, MAX_NT8_STOP_POINTS, entry_price, stop_loss)
         )
         log.error("!!! TRADE REJECTED: %s", result["error"])

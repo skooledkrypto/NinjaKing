@@ -505,9 +505,10 @@ class NinjaKingBacktester:
     def _simulate_trade(self, df_m5, entry_bar_idx, setup, entry_fvg, risk, cf, bar_time, h4_bias):
         """
         Simulate entry and exit on subsequent bars.
+        Single TP at 1.5R -- full position closes at TP1, no partials.
         Returns trade dict or None.
         """
-        from config import MNQ_POINT_VALUE, TP1_R, TP2_R, TP3_R, BREAKEVEN_TRIGGER_R
+        from config import MNQ_POINT_VALUE, TP1_R
 
         direction  = "LONG" if setup["sweep"]["type"] == "SWEEP_LOW" else "SHORT"
         entry_px   = entry_fvg["entry_price"] + (SPREAD_POINTS if direction == "LONG" else -SPREAD_POINTS)
@@ -517,19 +518,14 @@ class NinjaKingBacktester:
         if risk_pts <= 0:
             return None
 
-        contracts    = risk["contracts"]
-        tp1          = entry_px + risk_pts * TP1_R  if direction == "LONG" else entry_px - risk_pts * TP1_R
-        tp2          = entry_px + risk_pts * TP2_R  if direction == "LONG" else entry_px - risk_pts * TP2_R
-        tp3          = entry_px + risk_pts * TP3_R  if direction == "LONG" else entry_px - risk_pts * TP3_R
-        be_level     = entry_px
-        tp1_hit      = False
-        remaining    = contracts
-        total_pnl    = 0.0
-        exit_reason  = "STOP_LOSS"
-        exit_price   = stop_loss
-        j            = entry_bar_idx  # fallback if scan window is empty (last bar)
+        contracts   = risk["contracts"]
+        tp1         = entry_px + risk_pts * TP1_R if direction == "LONG" else entry_px - risk_pts * TP1_R
+        total_pnl   = 0.0
+        exit_reason = "STOP_LOSS"
+        exit_price  = stop_loss
+        j           = entry_bar_idx  # fallback if scan window is empty (last bar)
 
-        # Scan subsequent bars for exit
+        # Scan subsequent bars for exit: stop or TP1, whichever hits first
         for j in range(entry_bar_idx + 1, min(len(df_m5), entry_bar_idx + 60)):
             bar = df_m5.iloc[j]
             h   = float(bar["high"])
@@ -537,66 +533,33 @@ class NinjaKingBacktester:
 
             if direction == "LONG":
                 if l <= stop_loss:
-                    exit_reason = "BREAKEVEN" if stop_loss == entry_px else "STOP_LOSS"
+                    exit_reason = "STOP_LOSS"
                     exit_price  = stop_loss
                     break
-                if not tp1_hit and h >= tp1:
-                    close_qty  = max(1, round(contracts * 0.25))
-                    tp1_pnl    = (tp1 - entry_px - SPREAD_POINTS) * close_qty * MNQ_POINT_VALUE
-                    total_pnl += tp1_pnl
-                    remaining -= close_qty
-                    tp1_hit    = True
-                    stop_loss  = be_level
-                if tp1_hit and h >= tp2:
-                    close_qty  = max(1, round(remaining * 0.5))
-                    tp2_pnl    = (tp2 - entry_px - SPREAD_POINTS) * close_qty * MNQ_POINT_VALUE
-                    total_pnl += tp2_pnl
-                    remaining -= close_qty
-                if tp1_hit and h >= tp3:
-                    tp3_pnl    = (tp3 - entry_px - SPREAD_POINTS) * remaining * MNQ_POINT_VALUE
-                    total_pnl += tp3_pnl
-                    exit_reason = "TP3"
-                    exit_price  = tp3
+                if h >= tp1:
+                    exit_reason = "TP1"
+                    exit_price  = tp1
                     break
             else:
                 if h >= stop_loss:
-                    exit_reason = "BREAKEVEN" if stop_loss == entry_px else "STOP_LOSS"
+                    exit_reason = "STOP_LOSS"
                     exit_price  = stop_loss
                     break
-                if not tp1_hit and l <= tp1:
-                    close_qty  = max(1, round(contracts * 0.25))
-                    tp1_pnl    = (entry_px - tp1 - SPREAD_POINTS) * close_qty * MNQ_POINT_VALUE
-                    total_pnl += tp1_pnl
-                    remaining -= close_qty
-                    tp1_hit    = True
-                    stop_loss  = be_level
-                if tp1_hit and l <= tp2:
-                    close_qty  = max(1, round(remaining * 0.5))
-                    tp2_pnl    = (entry_px - tp2 - SPREAD_POINTS) * close_qty * MNQ_POINT_VALUE
-                    total_pnl += tp2_pnl
-                    remaining -= close_qty
-                if tp1_hit and l <= tp3:
-                    tp3_pnl    = (entry_px - tp3 - SPREAD_POINTS) * remaining * MNQ_POINT_VALUE
-                    total_pnl += tp3_pnl
-                    exit_reason = "TP3"
-                    exit_price  = tp3
+                if l <= tp1:
+                    exit_reason = "TP1"
+                    exit_price  = tp1
                     break
         else:
-            # Flat close (no TP/SL hit within scan window, or scan window was empty)
+            # Flat close (no TP1/SL hit within scan window)
             last_close  = float(df_m5.iloc[min(j, len(df_m5) - 1)]["close"])
-            if direction == "LONG":
-                total_pnl += (last_close - entry_px - SPREAD_POINTS) * remaining * MNQ_POINT_VALUE
-            else:
-                total_pnl += (entry_px - last_close - SPREAD_POINTS) * remaining * MNQ_POINT_VALUE
             exit_reason = "FLAT_CLOSE"
             exit_price  = last_close
 
-        # SL hit
-        if exit_reason in ("STOP_LOSS", "BREAKEVEN"):
-            if direction == "LONG":
-                total_pnl += (stop_loss - entry_px - SPREAD_POINTS) * remaining * MNQ_POINT_VALUE
-            else:
-                total_pnl += (entry_px - stop_loss - SPREAD_POINTS) * remaining * MNQ_POINT_VALUE
+        # Calculate P&L on full position
+        if direction == "LONG":
+            total_pnl = (exit_price - entry_px - SPREAD_POINTS) * contracts * MNQ_POINT_VALUE
+        else:
+            total_pnl = (entry_px - exit_price - SPREAD_POINTS) * contracts * MNQ_POINT_VALUE
 
         pnl_r = total_pnl / (risk_pts * contracts * MNQ_POINT_VALUE) if (risk_pts * contracts) > 0 else 0
 
