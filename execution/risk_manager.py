@@ -83,11 +83,11 @@ def calculate_position_size(
             log.warning("calculate_position_size: stop distance is zero")
             return result
 
-        MAX_STOP_POINTS = 25
+        from config import MAX_STOP_POINTS
         if stop_distance > MAX_STOP_POINTS:
             log.warning(
-                "calculate_position_size: REJECTED — stop distance %.1fpts exceeds 25pt max — skip",
-                stop_distance,
+                "calculate_position_size: REJECTED -- stop distance %.1fpts exceeds %dpt max -- skip",
+                stop_distance, MAX_STOP_POINTS,
             )
             result["contracts"] = 0
             return result

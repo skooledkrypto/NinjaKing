@@ -1,6 +1,6 @@
 """
-NinjaKing MFFU Compliance Tests
-Validates all MFFU rule enforcement.
+NinjaKing TradeDay Compliance Tests
+Validates all TradeDay FastPass EOD $50k rule enforcement.
 Run: python tests/test_mffu.py
 """
 
@@ -38,8 +38,8 @@ def section(title):
 def run_all():
     print("")
     print("  N I N J A K I N G")
-    print("  MFFU Compliance Rule Tests")
-    print("  ===========================")
+    print("  TradeDay Compliance Rule Tests")
+    print("  ===============================")
 
     from config import (
         DB_PATH, MFFU_DAILY_LOSS_HARD_STOP, MFFU_MAX_EOD_DD,
@@ -100,7 +100,7 @@ def run_all():
     # ------------------------------------------------------------------
     # TEST 3: Consistency Rule
     # ------------------------------------------------------------------
-    section("TEST 3 -- Consistency Rule (50%% Cap)")
+    section("TEST 3 -- Consistency Rule (45%% TradeDay Cap)")
 
     try:
         c = MFFUCompliance(db_path=DB_PATH)
@@ -111,9 +111,9 @@ def run_all():
         check("Zero profit -- allowed, no level", allowed and level is None,
               "allowed=%s level=%s" % (allowed, level))
 
-        # eval_total_pnl must exceed daily_pnl to avoid triggering dynamic 50% rule
+        # eval_total_pnl much larger to avoid dynamic rule triggering
         c.eval_total_pnl = 5000.0
-        c.daily_pnl      = MFFU_CONSISTENCY_ABS_CAP * 0.79  # 1185 / 5000 = 23.7% -- well below 40%
+        c.daily_pnl      = MFFU_CONSISTENCY_ABS_CAP * 0.79  # 1185 / 5000 = 23.7%
         allowed, level = c.check_consistency_rule()
         check("At 79%% of abs cap -- allowed, no level",
               allowed and level is None,
@@ -137,17 +137,17 @@ def run_all():
               not allowed and level == "STOP",
               "daily=%.0f level=%s" % (c.daily_pnl, level))
 
-        # Dynamic check
+        # Dynamic check -- TradeDay thresholds: WARN=35%, REDUCE=40%, STOP=45%
         c.eval_total_pnl = 2000.0
-        c.daily_pnl      = 2000.0 * 0.45
+        c.daily_pnl      = 2000.0 * 0.40   # 40% -- REDUCE
         allowed, level = c.check_consistency_rule()
-        check("At 45%% of cumulative -- REDUCE (dynamic)",
+        check("At 40%% of cumulative -- REDUCE (dynamic)",
               allowed and level == "REDUCE",
               "pct=%.0f%% level=%s" % (c.daily_pnl / c.eval_total_pnl * 100, level))
 
-        c.daily_pnl = 2000.0 * 0.51
+        c.daily_pnl = 2000.0 * 0.46         # 46% -- STOP (TradeDay cap is 45%)
         allowed, level = c.check_consistency_rule()
-        check("At 51%% of cumulative -- STOP (dynamic)",
+        check("At 46%% of cumulative -- STOP (dynamic)",
               not allowed and level == "STOP",
               "pct=%.0f%% level=%s" % (c.daily_pnl / c.eval_total_pnl * 100, level))
 
@@ -182,17 +182,16 @@ def run_all():
     # ------------------------------------------------------------------
     # TEST 5: Force Close Time
     # ------------------------------------------------------------------
-    section("TEST 5 -- Flat Close Time (4:00 PM ET)")
+    section("TEST 5 -- Flat Close Time (4:30 PM ET)")
 
     try:
         from config import MFFU_FLAT_CLOSE_HOUR, MFFU_FLAT_CLOSE_MINUTE
         c = MFFUCompliance(db_path=DB_PATH)
 
-        # Simulate times directly using check_flat_close internals
-        # (We can't easily mock datetime, so we just verify the config values are correct)
-        check("MFFU flat close hour is 16 (4 PM)", MFFU_FLAT_CLOSE_HOUR == 16,
+        # Verify config values match TradeDay 4:30 PM requirement
+        check("Flat close hour is 16 (4 PM)", MFFU_FLAT_CLOSE_HOUR == 16,
               "hour=%d" % MFFU_FLAT_CLOSE_HOUR)
-        check("MFFU flat close minute is 0", MFFU_FLAT_CLOSE_MINUTE == 0,
+        check("Flat close minute is 30 (4:30 PM ET)", MFFU_FLAT_CLOSE_MINUTE == 30,
               "minute=%d" % MFFU_FLAT_CLOSE_MINUTE)
 
         # check_all returns False at flat close
@@ -287,7 +286,7 @@ def run_all():
         sys.exit(1)
     else:
         print("")
-        print("  All MFFU compliance tests passed.")
+        print("  All TradeDay compliance tests passed.")
         print("")
 
 

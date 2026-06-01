@@ -10,16 +10,22 @@ load_dotenv()
 # ==============================================================
 
 # --------------------------------------------------------------
-# MODE -- NEVER SET PAPER_TRADING = False MANUALLY
-# Change to False only during Sprint 9 MFFU evaluation
+# PROP FIRM
 # --------------------------------------------------------------
-PAPER_TRADING    = False  # Sprint 9 -- MFFU evaluation live on Tradovate demo
-PROP_FIRM_MODE   = True   # MFFU evaluation active -- all compliance rules enforced
+PROP_FIRM         = "TradeDay"   # Active prop firm
+PROP_FIRM_ACCOUNT = ""           # Fill in TradeDay account number before going live
+                                 # Found in TradeDay dashboard after purchase
+
+# --------------------------------------------------------------
+# MODE
+# --------------------------------------------------------------
+PAPER_TRADING    = False  # False = live mode via NT8/CQG file bridge
+PROP_FIRM_MODE   = True   # TradeDay evaluation active -- all compliance rules enforced
 
 # --------------------------------------------------------------
 # ACCOUNT
 # --------------------------------------------------------------
-ACCOUNT_BALANCE   = 50000.0  # MFFU evaluation starting balance
+ACCOUNT_BALANCE   = 50000.0  # TradeDay FastPass EOD $50k starting balance
 INSTRUMENT        = "MNQ"    # Primary instrument (MNQ = Micro E-mini NASDAQ)
 ACCOUNT_CURRENCY  = "USD"
 
@@ -59,33 +65,44 @@ MAX_CONTRACTS_MES    = 6      # MFFU position limit for $50k MES
 MAX_OPEN_POSITIONS   = 3      # Max concurrent open positions per instrument
 
 # --------------------------------------------------------------
-# MFFU EVALUATION RULES -- $50k account
-# These match real MFFU rules. Do not change without verification.
+# PROP FIRM RULES -- TradeDay FastPass EOD $50k
+# Platform: NinjaTrader 8 via CQG
+# These match real TradeDay rules. Do not change without verification.
+# Source: TradeDay support confirmation 2026-06
 # --------------------------------------------------------------
-MFFU_PROFIT_TARGET        = 3000.0  # $3,000 profit to pass evaluation
-MFFU_DAILY_LOSS_LIMIT     = 1000.0  # MFFU hard rule -- $1,000 max daily loss
-MFFU_DAILY_LOSS_HARD_STOP = 800.0   # Bot stops at $800 (buffer before limit)
+MFFU_PROFIT_TARGET        = 3000.0  # $3,000 profit to pass
+MFFU_DAILY_LOSS_LIMIT     = 1000.0  # Hard rule -- $1,000 max daily loss
+MFFU_DAILY_LOSS_HARD_STOP = 800.0   # Bot stops at $800 (buffer before $1,000 limit)
 MFFU_MAX_EOD_DD           = 2000.0  # Max EOD trailing drawdown
 MFFU_EOD_DD_HARD_STOP     = 1800.0  # Bot stops when $200 from floor
-MFFU_MIN_TRADING_DAYS     = 10      # Minimum days required to pass
+MFFU_MIN_TRADING_DAYS     = 3       # TradeDay FastPass: minimum 3 trading days
 MFFU_FLAT_CLOSE_HOUR      = 16      # Force flat at 4:30 PM ET (TradeDay liquidates 4:50 PM ET)
 MFFU_FLAT_CLOSE_MINUTE    = 30
 
 # Target approach -- reduce size when near profit target
-MFFU_TARGET_NEAR_BUFFER   = 200.0   # Slow down within $200 of target
-MFFU_TARGET_NEAR_MULTIPLIER = 0.5   # Half size near target
+MFFU_TARGET_NEAR_BUFFER     = 200.0  # Slow down within $200 of target
+MFFU_TARGET_NEAR_MULTIPLIER = 0.5    # Half size near target
 
 # --------------------------------------------------------------
-# MFFU CONSISTENCY RULE
-# No single trading day can represent more than 50% of total
-# evaluation profit. MFFU checks this at payout time.
-# Bot enforces proactively to prevent payout denial.
+# CONSISTENCY RULE -- TradeDay: no single day > 45% of total profit
+# TradeDay checks this at payout time. Bot enforces proactively.
 # --------------------------------------------------------------
-MFFU_CONSISTENCY_MAX_PCT    = 0.50  # Stop trading day at 50% of total
-MFFU_CONSISTENCY_WARN_PCT   = 0.40  # Warn at 40%
-MFFU_CONSISTENCY_REDUCE_PCT = 0.45  # Reduce size at 45%
-# Also cap any single day at 50% of profit target (absolute floor)
+MFFU_CONSISTENCY_MAX_PCT    = 0.45   # Stop trading day at 45% of total (TradeDay cap)
+MFFU_CONSISTENCY_WARN_PCT   = 0.35   # Warn at 35%
+MFFU_CONSISTENCY_REDUCE_PCT = 0.40   # Reduce size at 40%
+# Hard daily cap: no single day > 50% of profit target
 MFFU_CONSISTENCY_ABS_CAP    = MFFU_PROFIT_TARGET * 0.50  # $1,500
+
+# --------------------------------------------------------------
+# TRADEDAY-SPECIFIC RULES (no equivalent in old MFFU)
+# --------------------------------------------------------------
+TRADEDAY_MIN_PROFITABLE_DAYS       = 5      # Min days with profit >= $150 to qualify payout
+TRADEDAY_MIN_PROFITABLE_DAY_AMOUNT = 150.0  # Min profit per day to count as profitable
+TRADEDAY_MIN_PAYOUT                = 250.0  # Minimum payout request amount
+TRADEDAY_PROFIT_SPLIT              = 0.80   # 80% profit split to trader
+
+# Centralized stop cap -- enforced in risk_manager, signal_writer, and NinjaKingStrategy.cs
+MAX_STOP_POINTS = 25  # Hard reject stops > 25pts (TradeDay has no stop band limit)
 
 # --------------------------------------------------------------
 # SESSIONS (Eastern Time -- handles EST and EDT automatically)

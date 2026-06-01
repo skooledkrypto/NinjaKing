@@ -59,7 +59,8 @@ namespace NinjaTrader.NinjaScript.Strategies
         // ------------------------------------------------------------------
         private const double POLL_INTERVAL_SECS  = 1.0;
         private const double STATE_INTERVAL_SECS = 5.0;
-        private const int    FLAT_CLOSE_HOUR     = 16;   // 4:00 PM ET
+        private const int    FLAT_CLOSE_HOUR     = 16;   // 4:30 PM ET (TradeDay liquidates 4:50 PM ET)
+        private const int    FLAT_CLOSE_MINUTE   = 30;
         private const double MAX_STOP_POINTS     = 25.0; // hard reject above 25pts -- TradeDay has no band limit
 
         // ------------------------------------------------------------------
@@ -395,10 +396,12 @@ namespace NinjaTrader.NinjaScript.Strategies
         // ------------------------------------------------------------------
         private void ManagePosition()
         {
-            // Force flat at 4:00 PM ET
-            if (!_flatCloseSent && Time[0].Hour >= FLAT_CLOSE_HOUR)
+            // Force flat at 4:30 PM ET (Python bot closes first; this is the safety net)
+            bool pastFlatClose = Time[0].Hour > FLAT_CLOSE_HOUR ||
+                (Time[0].Hour == FLAT_CLOSE_HOUR && Time[0].Minute >= FLAT_CLOSE_MINUTE);
+            if (!_flatCloseSent && pastFlatClose)
             {
-                Print("NinjaKingStrategy: 4:00 PM ET -- forcing flat");
+                Print("NinjaKingStrategy: 4:30 PM ET -- forcing flat");
                 CancelOrderSafe(_stopOrder);
                 CancelOrderSafe(_tp1Order);
 

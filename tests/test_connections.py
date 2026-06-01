@@ -185,9 +185,9 @@ def run_all_tests():
         check("Session filter returning correct kill zone", False, str(e))
 
     # ----------------------------------------------------------
-    # TEST 5: MFFU compliance module loading without errors
+    # TEST 5: TradeDay compliance module loading without errors
     # ----------------------------------------------------------
-    section("TEST 5 -- MFFU Compliance Module")
+    section("TEST 5 -- TradeDay Compliance Module")
 
     try:
         from config import DB_PATH
@@ -259,7 +259,7 @@ def run_all_tests():
         )
 
     except Exception as e:
-        check("MFFU compliance module loading without errors", False, str(e))
+        check("TradeDay compliance module loading without errors", False, str(e))
 
     # ------------------------------------------------------------------
     # TEST 6 -- NT8 Bridge (Sprint 2)

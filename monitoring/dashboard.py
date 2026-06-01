@@ -168,7 +168,7 @@ def _fetch_account():
 
 
 def _fetch_compliance():
-    """Read MFFU compliance status directly from DB."""
+    """Read TradeDay compliance status directly from DB."""
     try:
         from config import DB_PATH
         from execution.mffu_compliance import MFFUCompliance
@@ -440,21 +440,24 @@ def _section(title, right=""):
 
 
 def _build_header(account_id, paper_mode, acct, compliance, now_et):
-    balance   = float(acct.get("balance",          50000.0))
-    daily_pnl = float(acct.get("daily_pnl",        0.0))
-    eval_pnl  = float(acct.get("eval_total_pnl",   0.0))
-    days      = int(acct.get("eval_days_traded",   0))
-    loss_used = float(compliance.get("daily_loss_used",           0.0))
-    consist_s = str(compliance.get("consistency_level",           "OK"))
-    consist_p = float(compliance.get("consistency_pct_of_total",  0.0))
+    balance         = float(acct.get("balance",          50000.0))
+    daily_pnl       = float(acct.get("daily_pnl",        0.0))
+    eval_pnl        = float(acct.get("eval_total_pnl",   0.0))
+    days            = int(acct.get("eval_days_traded",   0))
+    loss_used       = float(compliance.get("daily_loss_used",          0.0))
+    consist_s       = str(compliance.get("consistency_level",          "OK"))
+    consist_p       = float(compliance.get("consistency_pct_of_total", 0.0))
+    profitable_days = int(compliance.get("profitable_days_count",      0))
+    payout_ok       = bool(compliance.get("qualified_for_payout",      False))
 
-    mode_tag  = "[PAPER]" if paper_mode else "[LIVE]"
-    daily_pct = (daily_pnl / balance * 100) if balance else 0
+    mode_tag    = "[PAPER]" if paper_mode else "[LIVE]"
+    daily_pct   = (daily_pnl / balance * 100) if balance else 0
     consist_col = "bold green" if consist_s == "OK" \
         else "bold yellow" if "WARN" in consist_s else "bold red"
+    payout_col  = "bold green" if payout_ok else "dim yellow"
 
     inner = Text(justify="center")
-    inner.append("N I N J A K I N G  %s  |  %s  |  Acct: %s\n" % (
+    inner.append("N I N J A K I N G  %s  |  TradeDay FastPass EOD $50k  |  %s  |  Acct: %s\n" % (
         mode_tag, now_et, account_id), style="bold white")
     inner.append("Balance: $%s  " % "{:,.2f}".format(balance), style="white")
     inner.append("Daily: %s$%.2f (%.1f%%)  " % (
@@ -463,7 +466,9 @@ def _build_header(account_id, paper_mode, acct, compliance, now_et):
     inner.append("Eval: %s$%.0f/$3,000  " % (
         "+" if eval_pnl >= 0 else "", eval_pnl),
         style=_pnl_style(eval_pnl))
-    inner.append("Days: %d/10\n" % days, style="white")
+    inner.append("Days: %d/3  " % days, style="white")
+    inner.append("Profitable: %d/5" % profitable_days, style=payout_col)
+    inner.append("\n")
     inner.append("Daily Loss: $%.0f/$800 " % loss_used)
     inner.append_text(_bar(loss_used, 800, 10))
     inner.append("   Consistency: %.1f%%  " % consist_p)
@@ -824,7 +829,7 @@ def _build_compact(acct, compliance, live, positions, trades_today,
     bias_col = "green" if bias == "BULLISH" else "red" if bias == "BEARISH" else "yellow"
 
     t = Text()
-    t.append("NINJAKING %s  |  %s\n" % (mode_tag, now_et), style="bold white")
+    t.append("NINJAKING %s  |  TradeDay FastPass  |  %s\n" % (mode_tag, now_et), style="bold white")
     t.append("Balance: $%s  " % "{:,.2f}".format(balance))
     t.append("Daily: %s$%.2f  " % ("+" if daily_pnl >= 0 else "", daily_pnl),
              style=_pnl_style(daily_pnl))
@@ -897,10 +902,10 @@ def generate_dashboard(next_refresh_et=None, interval=60):
         paper_mode = _state.get("paper_mode", False)
 
     try:
-        from config import TRADOVATE_ACCOUNT_ID
-        account_id = TRADOVATE_ACCOUNT_ID or "MFFUEVBLDR591073001"
+        from config import PROP_FIRM_ACCOUNT, PROP_FIRM
+        account_id = PROP_FIRM_ACCOUNT or ("%s" % PROP_FIRM)
     except Exception:
-        account_id = "MFFUEVBLDR591073001"
+        account_id = "TradeDay"
 
     if next_refresh_et is not None:
         next_str   = next_refresh_et.strftime("%H:%M:%S")

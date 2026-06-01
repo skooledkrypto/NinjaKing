@@ -23,7 +23,7 @@ import pytz
 
 log     = logging.getLogger("ninjakng.signal_writer")
 EASTERN = pytz.timezone("America/New_York")
-MAX_NT8_STOP_POINTS = 25  # must match risk_manager and NinjaKingStrategy
+from config import MAX_STOP_POINTS as MAX_NT8_STOP_POINTS  # single source of truth in config
 
 
 def _shared_dir():
