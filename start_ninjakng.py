@@ -171,7 +171,7 @@ def _run_scan_cycle(compliance, trade_manager, paper_mode, scan_count, instrumen
 
     # PRE-FLIGHT: flat close
     if is_flat_close_time():
-        rec.update(stage="FLAT_CLOSE", skip_reason="Past 4:00 PM ET -- no new trades")
+        rec.update(stage="FLAT_CLOSE", skip_reason="Past 4:30 PM ET -- no new trades")
         return False, "FLAT_CLOSE", rec
 
     # PRE-FLIGHT: kill zone
@@ -366,16 +366,28 @@ def _run_scan_cycle(compliance, trade_manager, paper_mode, scan_count, instrumen
         _ai_ep    = int(setup.get("sweep", {}).get("swept_level", 0))
         ai_fp     = (instr, _ai_sweep, _ai_ep)
 
-        if ai_nogo_setups is not None and ai_fp in ai_nogo_setups:
-            log.info("AI nogo cache: %s %s @%d already rejected this session -- skip",
-                     instr, _ai_sweep, _ai_ep)
-            actlog("AI structural rejection — blocked for session")
-            rec.update(stage="AI_NOGO_CACHED",
-                       skip_reason="AI structural rejection: %s %s @%d blocked for session" % (
-                           instr, _ai_sweep, _ai_ep))
-            continue
+        # Fix 3: bypass caches for elite setups -- score >=98 AND strong H4 bias
+        _bypass_cache = (score >= 98 and h4_bias.get("strength", 0) >= 95)
+        if _bypass_cache:
+            log.info("CACHE_BYPASSED: score %d h4str %d -- fresh AI eval",
+                     score, h4_bias.get("strength", 0))
+            actlog("Cache bypass: score %d + H4 str %d" % (score, h4_bias.get("strength", 0)))
 
-        if ai_timing_cooldowns is not None and ai_fp in ai_timing_cooldowns:
+        if not _bypass_cache and ai_nogo_setups is not None and ai_fp in ai_nogo_setups:
+            _expiry = ai_nogo_setups[ai_fp]
+            if time.time() < _expiry:
+                _mins_left = int((_expiry - time.time()) / 60) + 1
+                log.info("CACHED_STRUCTURAL: %s %s @%d %dmin remaining -- skip",
+                         instr, _ai_sweep, _ai_ep, _mins_left)
+                actlog("AI structural rejection — %dmin remaining" % _mins_left)
+                rec.update(stage="AI_NOGO_CACHED",
+                           skip_reason="CACHED_STRUCTURAL: %s %s @%d %dmin remaining" % (
+                               instr, _ai_sweep, _ai_ep, _mins_left))
+                continue
+            else:
+                del ai_nogo_setups[ai_fp]
+
+        if not _bypass_cache and ai_timing_cooldowns is not None and ai_fp in ai_timing_cooldowns:
             _elapsed   = time.time() - ai_timing_cooldowns[ai_fp]
             _remaining = 300.0 - _elapsed
             if _remaining > 0:
@@ -478,12 +490,12 @@ def _run_scan_cycle(compliance, trade_manager, paper_mode, scan_count, instrumen
                                ai["decision"], ai["confidence"], _reasoning[:80]))
             else:
                 if ai_nogo_setups is not None:
-                    ai_nogo_setups.add(ai_fp)
-                    log.info("AI structural rejection cached: %s %s @%d blocked for session",
+                    ai_nogo_setups[ai_fp] = time.time() + 1800  # 30-min TTL
+                    log.info("AI structural rejection cached: %s %s @%d blocked 30min",
                              instr, _ai_sweep, _ai_ep)
-                actlog("AI structural rejection — blocked for session")
+                actlog("AI structural rejection — blocked 30min")
                 rec.update(stage="AI_NOGO",
-                           skip_reason="AI=%s conf=%d (structural — session block): %s" % (
+                           skip_reason="AI=%s conf=%d (structural — 30min block): %s" % (
                                ai["decision"], ai["confidence"], _reasoning[:80]))
             continue
 
@@ -712,7 +724,7 @@ def _log_closed_trades(closed_trades):
             actlog("Breakeven exit — closed %d contracts @ %.0f  P&L: %+.0f" % (
                 qty, price, dollars))
         elif reason == "FLAT_CLOSE":
-            actlog("Flat close 4:00 PM — closed %d contracts @ %.0f  P&L: %+.0f" % (
+            actlog("Flat close 4:30 PM — closed %d contracts @ %.0f  P&L: %+.0f" % (
                 qty, price, dollars))
 
 
@@ -735,8 +747,8 @@ def _trading_loop(paper_mode):
     scan_count    = 0
 
     taken_setups        = set()
-    ai_nogo_setups      = set()   # structural rejections — blocked for the session
-    ai_timing_cooldowns = {}      # timing rejections — fingerprint -> epoch seconds, 5-min block
+    ai_nogo_setups      = {}      # structural rejections -- fp -> expiry_epoch (30-min TTL)
+    ai_timing_cooldowns = {}      # timing rejections -- fingerprint -> start_epoch, 5-min block
     grade_counts        = {"aplus_taken": 0, "a_skipped": 0, "filtered": 0}
     _trade_date  = datetime.now(pytz.utc).astimezone(EASTERN).strftime("%Y-%m-%d")
 

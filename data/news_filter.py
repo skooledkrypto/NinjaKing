@@ -1,5 +1,5 @@
 """
-News filter -- blocks trading 30 minutes before and after
+News filter -- blocks trading 2 minutes before and after
 high-impact economic events that cause unpredictable moves.
 
 Hard-coded for 2026 based on the standard Fed/BLS release schedule.
@@ -82,6 +82,20 @@ NEWS_EVENTS = [
     (2026, 10, 16, 8, 30, "PPI"),
     (2026, 11, 13, 8, 30, "PPI"),
     (2026, 12, 12, 8, 30, "PPI"),
+
+    # Retail Sales (mid-month, 8:30 AM ET -- Tier 1 market mover)
+    (2026, 1, 16, 8, 30,  "RETAIL_SALES"),
+    (2026, 2, 13, 8, 30,  "RETAIL_SALES"),
+    (2026, 3, 13, 8, 30,  "RETAIL_SALES"),
+    (2026, 4, 15, 8, 30,  "RETAIL_SALES"),
+    (2026, 5, 15, 8, 30,  "RETAIL_SALES"),
+    (2026, 6, 16, 8, 30,  "RETAIL_SALES"),
+    (2026, 7, 15, 8, 30,  "RETAIL_SALES"),
+    (2026, 8, 14, 8, 30,  "RETAIL_SALES"),
+    (2026, 9, 15, 8, 30,  "RETAIL_SALES"),
+    (2026, 10, 15, 8, 30, "RETAIL_SALES"),
+    (2026, 11, 13, 8, 30, "RETAIL_SALES"),
+    (2026, 12, 15, 8, 30, "RETAIL_SALES"),
 ]
 
 
@@ -99,14 +113,14 @@ def _build_event_datetimes():
 
 
 _EVENT_DATETIMES = _build_event_datetimes()
-BLACKOUT_MINUTES = 30
+BLACKOUT_MINUTES = 2
 
 
 def is_news_blackout(dt_et=None):
     """
     Return (blackout: bool, event_name: str or None, minutes_to_event: int).
     blackout=True means do not open new trades.
-    Also blocks 30 minutes after event to let volatility settle.
+    Also blocks 2 minutes after event to let volatility settle.
     """
     if dt_et is None:
         dt_et = datetime.now(pytz.utc).astimezone(EASTERN)

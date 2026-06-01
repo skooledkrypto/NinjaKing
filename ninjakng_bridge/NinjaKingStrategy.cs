@@ -60,7 +60,7 @@ namespace NinjaTrader.NinjaScript.Strategies
         private const double POLL_INTERVAL_SECS  = 1.0;
         private const double STATE_INTERVAL_SECS = 5.0;
         private const int    FLAT_CLOSE_HOUR     = 16;   // 4:00 PM ET
-        private const double MAX_STOP_POINTS     = 20.0; // hard reject above 20pts -- MFFU price band limit
+        private const double MAX_STOP_POINTS     = 25.0; // hard reject above 25pts -- TradeDay has no band limit
 
         // ------------------------------------------------------------------
         // FILE PATHS

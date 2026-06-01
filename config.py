@@ -68,8 +68,8 @@ MFFU_DAILY_LOSS_HARD_STOP = 800.0   # Bot stops at $800 (buffer before limit)
 MFFU_MAX_EOD_DD           = 2000.0  # Max EOD trailing drawdown
 MFFU_EOD_DD_HARD_STOP     = 1800.0  # Bot stops when $200 from floor
 MFFU_MIN_TRADING_DAYS     = 10      # Minimum days required to pass
-MFFU_FLAT_CLOSE_HOUR      = 16      # Force flat at 4:00 PM EST
-MFFU_FLAT_CLOSE_MINUTE    = 0
+MFFU_FLAT_CLOSE_HOUR      = 16      # Force flat at 4:30 PM ET (TradeDay liquidates 4:50 PM ET)
+MFFU_FLAT_CLOSE_MINUTE    = 30
 
 # Target approach -- reduce size when near profit target
 MFFU_TARGET_NEAR_BUFFER   = 200.0   # Slow down within $200 of target
