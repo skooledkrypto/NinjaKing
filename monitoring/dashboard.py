@@ -322,10 +322,10 @@ def _fetch_live_data():
                 last_bar_et = datetime.fromtimestamp(
                     _now - age, tz=pytz.utc).astimezone(EASTERN)
                 d["price_timestamp"] = last_bar_et.strftime("%H:%M")
-                if age < 120:
+                if age < 600:
                     d["bridge_status"] = "OK"
                     d["nt8_status"]    = "ACTIVE"
-                elif age < 600:
+                elif age < 1200:
                     d["bridge_status"] = "DELAYED"
                     d["nt8_status"]    = "ACTIVE"
                 else:
@@ -404,9 +404,9 @@ def _fetch_live_data():
                         last_mes_et = datetime.fromtimestamp(
                             _now - mes_age, tz=pytz.utc).astimezone(EASTERN)
                         d["price_mes_timestamp"] = last_mes_et.strftime("%H:%M")
-                        if mes_age < 120:
+                        if mes_age < 600:
                             d["mes_bridge_status"] = "OK"
-                        elif mes_age < 600:
+                        elif mes_age < 1200:
                             d["mes_bridge_status"] = "DELAYED"
                         else:
                             d["mes_bridge_status"] = "STALE"

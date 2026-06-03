@@ -170,7 +170,7 @@ def get_candles_mes(timeframe, count=200):
     return get_candles(timeframe, count, instrument="MES")
 
 
-def is_bridge_connected(db_path=None, max_age_minutes=5, instrument="MNQ"):
+def is_bridge_connected(db_path=None, max_age_minutes=10, instrument="MNQ"):
     """
     Return True if the instrument's M5 CSV was modified within max_age_minutes.
     False if file missing or stale.
@@ -186,7 +186,7 @@ def is_bridge_connected(db_path=None, max_age_minutes=5, instrument="MNQ"):
         return False
 
 
-def is_mes_bridge_connected(max_age_minutes=5):
+def is_mes_bridge_connected(max_age_minutes=10):
     """Return True if mes_m5.csv was modified within max_age_minutes."""
     return is_bridge_connected(max_age_minutes=max_age_minutes, instrument="MES")
 
