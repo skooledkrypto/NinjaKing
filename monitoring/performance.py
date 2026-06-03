@@ -28,6 +28,7 @@ def get_all_closed_trades(db_path):
         c.execute("""
             SELECT * FROM trades
              WHERE status = 'CLOSED'
+               AND prop_firm = 'TradeDay'
              ORDER BY entry_time ASC
         """)
         rows = [dict(r) for r in c.fetchall()]
@@ -47,6 +48,7 @@ def get_today_trades(db_path):
         c.execute("""
             SELECT * FROM trades
              WHERE status = 'CLOSED'
+               AND prop_firm = 'TradeDay'
                AND entry_time LIKE ?
              ORDER BY entry_time ASC
         """, ("%s%%" % today,))

@@ -1,6 +1,7 @@
 import os
 import sqlite3
 import logging
+import traceback
 from datetime import datetime
 
 # Module-level logger (Python logger, separate from SQLite trade log)
@@ -211,6 +212,37 @@ def init_db(db_path):
         except Exception:
             pass  # Column already exists
 
+        # Migration: add trades columns added after initial schema deployment
+        _trades_migrations = [
+            "ALTER TABLE trades ADD COLUMN pattern_type TEXT",
+            "ALTER TABLE trades ADD COLUMN orb_bonus INTEGER DEFAULT 0",
+            "ALTER TABLE trades ADD COLUMN vwap_distance REAL",
+            "ALTER TABLE trades ADD COLUMN market_regime TEXT",
+            "ALTER TABLE trades ADD COLUMN mffu_daily_loss_at_entry REAL",
+            "ALTER TABLE trades ADD COLUMN mffu_dd_headroom_at_entry REAL",
+            "ALTER TABLE trades ADD COLUMN consistency_ratio_at_entry REAL",
+            "ALTER TABLE trades ADD COLUMN paper_trade INTEGER DEFAULT 1",
+        ]
+        for _sql in _trades_migrations:
+            try:
+                c.execute(_sql)
+                conn.commit()
+            except Exception:
+                pass  # Column already exists
+
+        # Migration: separate TradeDay trades from legacy MFFU evaluation trades
+        try:
+            c.execute("ALTER TABLE trades ADD COLUMN prop_firm TEXT DEFAULT 'MFFU'")
+            conn.commit()
+        except Exception:
+            pass  # Column already exists
+        # Explicitly mark all pre-TradeDay trades as MFFU (idempotent, safe every startup)
+        try:
+            c.execute("UPDATE trades SET prop_firm = 'MFFU' WHERE entry_time < '2026-06-01'")
+            conn.commit()
+        except Exception:
+            pass
+
         # ----------------------------------------------------------
         # DAILY STATS (session summary written at end of each day)
         # ----------------------------------------------------------
@@ -314,32 +346,60 @@ def log_signal(db_path, signal_dict):
 
 def log_trade_open(db_path, trade_dict):
     """Insert a new open trade into the trades table."""
+    # Merge caller dict over safe defaults so no NOT NULL field is ever None
+    safe = {
+        "signal_id":        None,
+        "confluence_score": 0,
+        "grade":            "?",
+        "ai_decision":      "GO",
+        "ai_confidence":    0.0,
+        "ai_reasoning":     "",
+        "session":          "NY_OPEN",
+        "pattern_type":     None,
+        "vwap_distance":    None,
+        "market_regime":    None,
+        "paper_trade":      1,
+        "prop_firm":        "TradeDay",  # all new trades belong to current prop firm
+    }
+    safe.update(trade_dict)
+
+    conn = None
     try:
         conn = get_connection(db_path)
         c = conn.cursor()
+        # Plain INSERT -- constraint violations raise and are logged, not silently swallowed
         c.execute("""
-            INSERT OR IGNORE INTO trades (
+            INSERT INTO trades (
                 trade_id, signal_id, instrument, direction, quantity,
                 entry_price, entry_time, stop_loss, tp1, tp2, tp3,
                 confluence_score, grade, ai_decision, ai_confidence,
-                ai_reasoning, session, status
+                ai_reasoning, session, pattern_type, vwap_distance,
+                market_regime, paper_trade, prop_firm, status
             ) VALUES (
                 :trade_id, :signal_id, :instrument, :direction, :quantity,
                 :entry_price, :entry_time, :stop_loss, :tp1, :tp2, :tp3,
                 :confluence_score, :grade, :ai_decision, :ai_confidence,
-                :ai_reasoning, :session, 'OPEN'
+                :ai_reasoning, :session, :pattern_type, :vwap_distance,
+                :market_regime, :paper_trade, :prop_firm, 'OPEN'
             )
-        """, trade_dict)
+        """, safe)
         conn.commit()
+        log.info("Trade logged OPEN: %s %s %s entry=%.2f",
+                 safe.get("trade_id"), safe.get("direction"),
+                 safe.get("instrument"), safe.get("entry_price", 0))
     except Exception as e:
-        log.error("log_trade_open failed: %s", str(e))
+        log.error("log_trade_open FAILED for trade_id=%s: %s\n%s",
+                  safe.get("trade_id"), str(e), traceback.format_exc())
+        raise
     finally:
-        conn.close()
+        if conn:
+            conn.close()
 
 
 def log_trade_close(db_path, trade_id, exit_price, exit_time,
                     exit_reason, pnl_points, pnl_dollars, pnl_r):
-    """Update a trade record with exit details."""
+    """Update a trade record with exit details and mark CLOSED."""
+    conn = None
     try:
         conn = get_connection(db_path)
         c = conn.cursor()
@@ -357,10 +417,39 @@ def log_trade_close(db_path, trade_id, exit_price, exit_time,
         """, (exit_price, exit_time, exit_reason,
               pnl_points, pnl_dollars, pnl_r, trade_id))
         conn.commit()
+        if c.rowcount == 0:
+            # UPDATE matched no row -- trade_id was never logged as OPEN
+            log.error(
+                "log_trade_close: no row updated for trade_id=%s "
+                "(trade was never logged OPEN -- inserting closed record now)",
+                trade_id,
+            )
+            # Insert the closed trade directly so P&L is never lost
+            c.execute("""
+                INSERT OR IGNORE INTO trades (
+                    trade_id, instrument, direction, quantity,
+                    entry_price, entry_time, stop_loss, tp1, tp2, tp3,
+                    exit_price, exit_time, exit_reason,
+                    pnl_points, pnl_dollars, pnl_r, status
+                ) VALUES (
+                    ?, 'MNQ', 'UNKNOWN', 1,
+                    0.0, ?, 0.0, 0.0, 0.0, 0.0,
+                    ?, ?, ?,
+                    ?, ?, ?, 'CLOSED'
+                )
+            """, (trade_id, exit_time, exit_price, exit_time, exit_reason,
+                  pnl_points, pnl_dollars, pnl_r))
+            conn.commit()
+        else:
+            log.info("Trade logged CLOSED: %s pnl=$%.2f %.2fR [%s]",
+                     trade_id, pnl_dollars, pnl_r, exit_reason)
     except Exception as e:
-        log.error("log_trade_close failed: %s", str(e))
+        log.error("log_trade_close FAILED for trade_id=%s: %s\n%s",
+                  trade_id, str(e), traceback.format_exc())
+        raise
     finally:
-        conn.close()
+        if conn:
+            conn.close()
 
 
 def log_daily_stats(db_path, stats_dict):

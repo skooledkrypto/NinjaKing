@@ -32,8 +32,8 @@ def print_report():
     # MFFU COMPLIANCE STATUS
     # ------------------------------------------------------------------
     print("")
-    print("  MFFU COMPLIANCE")
-    print("  ---------------")
+    print("  TRADEDAY COMPLIANCE")
+    print("  -------------------")
     try:
         from execution.mffu_compliance import MFFUCompliance
         compliance = MFFUCompliance(db_path=DB_PATH)

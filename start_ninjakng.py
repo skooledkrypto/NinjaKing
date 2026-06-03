@@ -95,9 +95,9 @@ def startup_checks():
         from execution.mffu_compliance import MFFUCompliance
         compliance = MFFUCompliance(db_path=DB_PATH)
         status     = compliance.get_status()
-        actlog("MFFU account loaded — $%.2f" % status["balance"])
+        actlog("TradeDay account loaded -- $%.2f" % status["balance"])
     except Exception as e:
-        actlog("MFFU compliance error: %s" % str(e))
+        actlog("TradeDay compliance error: %s" % str(e))
         ok = False
 
     # 5. NT8 bridge
@@ -916,10 +916,10 @@ def live_trading_loop():
 
     if PAPER_TRADING:
         actlog("ERROR — LIVE mode requested but PAPER_TRADING = True in config.py")
-        actlog("Set PAPER_TRADING = False when ready for MFFU evaluation")
+        actlog("Set PAPER_TRADING = False when ready for TradeDay evaluation")
         return
 
-    actlog("LIVE TRADING MODE — real orders will be placed on MFFU account")
+    actlog("LIVE TRADING MODE -- real orders will be placed on TradeDay account")
     actlog("Make sure NinjaTrader 8 is running and connected to Rithmic")
 
     hb_ok, hb_msg = _check_strategy_heartbeat()
