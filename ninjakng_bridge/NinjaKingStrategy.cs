@@ -61,7 +61,7 @@ namespace NinjaTrader.NinjaScript.Strategies
         private const double STATE_INTERVAL_SECS = 5.0;
         private const int    FLAT_CLOSE_HOUR     = 16;   // 4:30 PM ET (TradeDay liquidates 4:50 PM ET)
         private const int    FLAT_CLOSE_MINUTE   = 30;
-        private const double MAX_STOP_POINTS     = 25.0; // hard reject above 25pts -- TradeDay has no band limit
+        private const double MAX_STOP_POINTS     = 40.0; // hard reject above 40pts -- TradeDay has no stop band limit
 
         // ------------------------------------------------------------------
         // FILE PATHS

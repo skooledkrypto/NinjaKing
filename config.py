@@ -13,7 +13,7 @@ load_dotenv()
 # PROP FIRM
 # --------------------------------------------------------------
 PROP_FIRM         = "TradeDay"   # Active prop firm
-PROP_FIRM_ACCOUNT = ""           # Fill in TradeDay account number before going live
+PROP_FIRM_ACCOUNT = "ELTDEN260601204409445621"           # Fill in TradeDay account number before going live
                                  # Found in TradeDay dashboard after purchase
 
 # --------------------------------------------------------------
@@ -102,7 +102,7 @@ TRADEDAY_MIN_PAYOUT                = 250.0  # Minimum payout request amount
 TRADEDAY_PROFIT_SPLIT              = 0.80   # 80% profit split to trader
 
 # Centralized stop cap -- enforced in risk_manager, signal_writer, and NinjaKingStrategy.cs
-MAX_STOP_POINTS = 25  # Hard reject stops > 25pts (TradeDay has no stop band limit)
+MAX_STOP_POINTS = 40  # Disabled MFFU-specific ATR filter -- TradeDay has no stop band limit
 
 # --------------------------------------------------------------
 # SESSIONS (Eastern Time -- handles EST and EDT automatically)

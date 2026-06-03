@@ -238,16 +238,7 @@ def _run_scan_cycle(compliance, trade_manager, paper_mode, scan_count, instrumen
     rec["atr_m5"]           = tech.get("atr_m5", 0.0)
     rec["regime"]           = tech.get("market_regime", "N/A")
 
-    # ATR pre-filter: ATR * 1.5 is the typical stop distance
-    # ATR >= 25 pts → stop ~37+ pts → safe.  ATR >= 25 pts → stop ~37+ pts may exceed 40pt NT8 limit
-    # Only trade when ATR < 25 pts.  Current environment: ATR 40+ pts → skip entirely
     _atr_now = float(tech.get("atr_m5", 0.0))
-    if _atr_now >= 25.0:
-        _expected_stop = round(_atr_now * 1.5, 1)
-        actlog("ATR too high — %.1f pts (stop ~%.0f pts) — skipping setup" % (_atr_now, _expected_stop))
-        rec.update(stage="ATR_TOO_HIGH",
-                   skip_reason="ATR %.1f pts >= 25pt max (expected stop ~%.0f pts)" % (_atr_now, _expected_stop))
-        return False, "ATR_TOO_HIGH", rec
 
     mffu_status = compliance.get_status()
 
