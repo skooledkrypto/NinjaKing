@@ -61,7 +61,7 @@ namespace NinjaTrader.NinjaScript.Strategies
         private const double STATE_INTERVAL_SECS = 5.0;
         private const int    FLAT_CLOSE_HOUR     = 16;   // 4:30 PM ET (TradeDay liquidates 4:50 PM ET)
         private const int    FLAT_CLOSE_MINUTE   = 30;
-        private const double MAX_STOP_POINTS     = 25.0; // CME exchange price band floor -- Python dynamic cap handles above this
+        private const double MAX_STOP_POINTS     = 40.0; // hard reject extreme outliers -- Python dynamic cap max(20,ATR*0.6) is primary gate
         private const double EXIT_COOLDOWN_SECS  = 60.0; // re-entry blocked 60s after any position close
 
         // ------------------------------------------------------------------
