@@ -16,6 +16,7 @@ def calculate_position_size(
     stop_loss,
     atr_m5,
     grade_score,
+    direction,
     session_info=None,
     mffu_status=None,
     instrument="MNQ",
@@ -75,6 +76,17 @@ def calculate_position_size(
         stop_loss  = float(stop_loss or 0)
         atr_m5     = float(atr_m5    or 0)
 
+        # Fix 1b: validate stop is on the correct side before any sizing
+        direction_upper = (direction or "").upper()
+        if direction_upper == "LONG" and stop_loss >= entry:
+            raise ValueError(
+                "LONG stop_loss %.2f >= entry %.2f — corrupt stop rejected" % (stop_loss, entry)
+            )
+        if direction_upper == "SHORT" and stop_loss <= entry:
+            raise ValueError(
+                "SHORT stop_loss %.2f <= entry %.2f — corrupt stop rejected" % (stop_loss, entry)
+            )
+
         # Base risk
         risk_dollars   = balance * RISK_PCT
         stop_distance  = abs(entry - stop_loss)
@@ -126,11 +138,21 @@ def calculate_position_size(
         contracts     = max(1, math.floor(raw_contracts * combined_mult))
         contracts     = min(contracts, MAX_CONTRACTS)
 
+        MAX_REASONABLE_CONTRACTS = 6
+        if contracts > MAX_REASONABLE_CONTRACTS:
+            log.critical(
+                "CRITICAL: contracts=%d exceeds reasonable cap=%d — capping "
+                "(raw=%.1f mult=%.3f stop=%.1fpts balance=$%.0f)",
+                contracts, MAX_REASONABLE_CONTRACTS,
+                raw_contracts, combined_mult, stop_distance, balance,
+            )
+            contracts = MAX_REASONABLE_CONTRACTS
+
         actual_risk   = contracts * stop_distance * POINT_VALUE
 
-        # TP levels
-        is_long     = entry > stop_loss
-        risk_pts    = stop_distance
+        # TP levels — use explicit direction, never infer from stop position
+        is_long  = direction_upper == "LONG"
+        risk_pts = stop_distance
 
         tp1 = (entry + risk_pts * TP1_R) if is_long else (entry - risk_pts * TP1_R)
         tp2 = (entry + risk_pts * TP2_R) if is_long else (entry - risk_pts * TP2_R)

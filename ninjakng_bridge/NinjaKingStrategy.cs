@@ -62,6 +62,7 @@ namespace NinjaTrader.NinjaScript.Strategies
         private const int    FLAT_CLOSE_HOUR     = 16;   // 4:30 PM ET (TradeDay liquidates 4:50 PM ET)
         private const int    FLAT_CLOSE_MINUTE   = 30;
         private const double MAX_STOP_POINTS     = 40.0; // hard reject above 40pts -- TradeDay has no stop band limit
+        private const double EXIT_COOLDOWN_SECS  = 60.0; // re-entry blocked 60s after any position close
 
         // ------------------------------------------------------------------
         // FILE PATHS
@@ -77,6 +78,7 @@ namespace NinjaTrader.NinjaScript.Strategies
         private DateTime _lastPollTime      = DateTime.MinValue;
         private DateTime _lastStateTime     = DateTime.MinValue;
         private DateTime _lastHeartbeatTime = DateTime.MinValue;
+        private DateTime _lastExitTime      = DateTime.MinValue;
         private const double HEARTBEAT_INTERVAL_SECS = 30.0;
 
         // ------------------------------------------------------------------
@@ -279,15 +281,45 @@ namespace NinjaTrader.NinjaScript.Strategies
         {
             if (!File.Exists(_pendingPath)) return;
 
+            // Fix 3: 60-second cooldown after any position close -- blocks re-entry chasing
+            if ((DateTime.Now - _lastExitTime).TotalSeconds < EXIT_COOLDOWN_SECS) return;
+
+            // Fix 2 (TOCTOU): atomic claim via rename -- only one NT8 instance wins
+            string lockPath = _pendingPath + ".lock";
+            try { File.Move(_pendingPath, lockPath); }
+            catch { return; } // another instance claimed it first, or file vanished between check and rename
+
             try
             {
-                string[] lines = File.ReadAllLines(_pendingPath);
-                File.Delete(_pendingPath); // delete before parsing -- prevents re-execution on parse error
+                string[] lines = File.ReadAllLines(lockPath);
 
-                if (lines.Length < 8)
+                // pending.txt format:
+                //   Line 0: signal_id
+                //   Line 1: direction (LONG/SHORT)
+                //   Line 2: contracts
+                //   Line 3: entry_price
+                //   Line 4: stop_loss
+                //   Line 5: tp1
+                //   Line 6: tp2
+                //   Line 7: tp3
+                //   Line 8: instrument (MNQ/MES)
+                if (lines.Length < 9)
                 {
                     Print(string.Format(
-                        "NinjaKingStrategy: pending.txt malformed ({0} lines, need 8)", lines.Length));
+                        "NinjaKingStrategy: pending.txt malformed ({0} lines, need 9)", lines.Length));
+                    File.Delete(lockPath);
+                    return;
+                }
+
+                // Fix 4 (instrument check): reject if file targets a different chart
+                string sigInstrument = lines[8].Trim().ToUpper();
+                if (!string.IsNullOrEmpty(sigInstrument) && sigInstrument != _instrumentName.ToUpper())
+                {
+                    Print(string.Format(
+                        "NinjaKingStrategy: signal for {0} rejected on {1} chart -- returning to queue",
+                        sigInstrument, _instrumentName));
+                    // Return file so the correct instrument chart can consume it
+                    try { File.Move(lockPath, _pendingPath); } catch { }
                     return;
                 }
 
@@ -297,8 +329,9 @@ namespace NinjaTrader.NinjaScript.Strategies
                 _sigEntry     = double.Parse(lines[3].Trim(), CultureInfo.InvariantCulture);
                 _sigStop      = double.Parse(lines[4].Trim(), CultureInfo.InvariantCulture);
                 _sigTp1       = double.Parse(lines[5].Trim(), CultureInfo.InvariantCulture);
-                // Lines 6 (tp2) and 7 (tp3) are parsed but not used -- kept for file format compatibility
+                // Lines 6 (tp2), 7 (tp3) read but not used; Line 8 (instrument) consumed above
 
+                File.Delete(lockPath);
                 _hasPendingSignal = true;
 
                 Print(string.Format(
@@ -309,6 +342,7 @@ namespace NinjaTrader.NinjaScript.Strategies
             catch (Exception ex)
             {
                 Print("NinjaKingStrategy: PollPendingSignal error -- " + ex.Message);
+                try { File.Delete(lockPath); } catch { }
                 WriteFilled("ERROR", ex.Message);
             }
         }
@@ -426,6 +460,7 @@ namespace NinjaTrader.NinjaScript.Strategies
             _stopOrder          = null;
             _tp1Order           = null;
             _remainingContracts = 0;
+            _lastExitTime       = DateTime.Now;   // Fix 3: start cooldown -- blocks re-entry for 60s
             Print("NinjaKingStrategy: position closed");
             WriteStateFile();
         }

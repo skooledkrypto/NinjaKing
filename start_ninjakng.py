@@ -15,6 +15,7 @@ import json
 import logging
 import time
 import uuid
+import copy
 from datetime import datetime
 
 import pytz
@@ -267,6 +268,7 @@ def _run_scan_cycle(compliance, trade_manager, paper_mode, scan_count, instrumen
     best_grade = "N/A"
 
     for setup in setups:
+        _entry_fvg_snap = copy.deepcopy(setup.get("entry_fvg", {}))  # Fix 1c: snapshot before confluence/AI can mutate
         confluence = score_setup(h4_bias, h1_aln, setup, session_info, tech, mffu_status)
 
         score = confluence.get("total_score", 0)
@@ -445,6 +447,18 @@ def _run_scan_cycle(compliance, trade_manager, paper_mode, scan_count, instrumen
         except Exception as _ai_log_err:
             log.warning("log_signal (aplus) failed: %s", str(_ai_log_err))
 
+        _diag_ep  = float(_entry_fvg_snap.get("entry_price", 0))
+        _diag_sl  = float(_entry_fvg_snap.get("stop_loss",   0))
+        actlog("SETUP | %s %s | sweep=%s | H4=%s str=%d | entry=%.2f stop=%.2f dist=%.1fpts | score=%d" % (
+            instr,
+            "LONG" if _ai_sweep == "SWEEP_LOW" else "SHORT",
+            _ai_sweep,
+            h4_bias.get("bias", "N/A"),
+            h4_bias.get("strength", 0),
+            _diag_ep, _diag_sl, abs(_diag_ep - _diag_sl),
+            score,
+        ))
+
         signal_package = {
             "h4_bias":      h4_bias,
             "h1_analysis":  h1_aln,
@@ -497,11 +511,15 @@ def _run_scan_cycle(compliance, trade_manager, paper_mode, scan_count, instrumen
                            ai["confidence"], int(AI_CONFIDENCE_THRESHOLD * 100)))
             continue
 
-        # RISK CALCULATION
-        entry_fvg = setup.get("entry_fvg", {})
+        # RISK CALCULATION — use pre-mutation snapshot (Fix 1c)
+        entry_fvg = _entry_fvg_snap
         if not entry_fvg.get("found"):
             rec.update(stage="NO_FVG", skip_reason="No valid FVG entry point")
             continue
+
+        # Fix 1a: direction from sweep before any risk calc — never infer from stop position
+        sweep_type = setup["sweep"].get("type", "")
+        direction  = "LONG" if sweep_type == "SWEEP_LOW" else "SHORT"
 
         # reject if market has moved too far from FVG entry zone: 20pt min, scales with ATR
         _live_price = float(df_m5.iloc[-1]["close"])
@@ -525,6 +543,7 @@ def _run_scan_cycle(compliance, trade_manager, paper_mode, scan_count, instrumen
             entry_fvg["stop_loss"],
             tech.get("atr_m5", 10),
             confluence["total_score"],
+            direction,
             session_info,
             mffu_status,
             instrument=instr,
@@ -534,19 +553,16 @@ def _run_scan_cycle(compliance, trade_manager, paper_mode, scan_count, instrumen
             rec.update(stage="NO_FVG", skip_reason="Risk calc returned 0 contracts")
             continue
 
-        # DETERMINE DIRECTION
-        sweep_type = setup["sweep"].get("type", "")
-        direction  = "LONG" if sweep_type == "SWEEP_LOW" else "SHORT"
-
-        # DEDUP
-        entry_price_int = int(entry_fvg.get("entry_price", 0))
-        setup_fp = (instr, direction, entry_price_int)
+        # DEDUP — 4-tuple with rounded prices prevents tick-move bypass (Fix 3 Python side)
+        _ep_rounded = round(float(entry_fvg.get("entry_price", 0)), 1)
+        _sl_rounded = round(float(entry_fvg.get("stop_loss",   0)), 1)
+        setup_fp = (instr, direction, _ep_rounded, _sl_rounded)
         if taken_setups is not None and setup_fp in taken_setups:
-            log.info("Dedup: %s %s @ %d already taken this session -- skip",
-                     instr, direction, entry_price_int)
+            log.info("Dedup: %s %s @ %.1f already taken this session -- skip",
+                     instr, direction, _ep_rounded)
             rec.update(stage="DUPLICATE_SETUP",
-                       skip_reason="Already entered %s %s @ %d this session" % (
-                           instr, direction, entry_price_int))
+                       skip_reason="Already entered %s %s @ %.1f this session" % (
+                           instr, direction, _ep_rounded))
             continue
 
         actlog("Position sized: %dx %s %s @ %.0f" % (

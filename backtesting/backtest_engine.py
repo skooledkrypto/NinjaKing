@@ -454,12 +454,15 @@ class NinjaKingBacktester:
 
                     fs["entry_fvg_found"] += 1
 
+                    bt_direction = "LONG" if sweep.get("type", "") == "SWEEP_LOW" else "SHORT"
+
                     risk = calculate_position_size(
                         self.balance,
                         entry_fvg["entry_price"],
                         entry_fvg["stop_loss"],
                         tech.get("atr_m5", 10),
                         cf["total_score"],
+                        bt_direction,
                         self._get_session_info(bar_time),
                         mffu_status,
                     )

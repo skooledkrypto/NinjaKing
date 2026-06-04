@@ -135,6 +135,7 @@ def write_signal(
         "%.2f" % tp1,
         "%.2f" % tp2,
         "%.2f" % tp3,
+        inst.upper(),   # Fix 4: instrument tag -- prevents cross-instrument execution
     ])
 
     # Write atomically: tmp → rename so NT8 never reads a partial payload

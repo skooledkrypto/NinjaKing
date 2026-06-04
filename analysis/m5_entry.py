@@ -93,6 +93,55 @@ def _is_round_number(level, granularity=50):
     return abs(level - nearest) <= 2.0
 
 
+def _sweep_confirmed(df_m5, candles_ago, sweep_type, level):
+    """
+    Three quality gates applied after the basic wick check before accepting a sweep.
+
+    Gate 1 — Confirmation candle: the bar immediately after the sweep also holds
+    on the reversal side of the level.  A sweep on the latest bar (candles_ago=1)
+    has no confirmation bar yet and is always rejected.
+
+    Gate 2 — Trend context: rejects if > 7 of the last 10 bars run counter to the
+    expected reversal (strong momentum environment where a single dip/spike is noise).
+
+    Gate 3 — Minimum bounce size: the sweep candle's close must be at least 5 pts
+    back on the reversal side of the swept level.  A 1-tick close-above is noise,
+    not an institutional reversal.
+    """
+    # Gate 1: require at least one subsequent close confirming the reversal
+    if candles_ago < 2:
+        return False
+    conf_bar = df_m5.iloc[-(candles_ago - 1)]
+    if sweep_type == "SWEEP_LOW":
+        if float(conf_bar["close"]) <= level:
+            return False  # bounce failed -- closed back below level
+    else:  # SWEEP_HIGH
+        if float(conf_bar["close"]) >= level:
+            return False  # rejection failed -- closed back above level
+
+    # Gate 2: trend context
+    recent        = df_m5.iloc[-10:] if len(df_m5) >= 10 else df_m5
+    bearish_count = int((recent["close"] < recent["open"]).sum())
+    bullish_count = int((recent["close"] > recent["open"]).sum())
+    if sweep_type == "SWEEP_LOW" and bearish_count > 7:
+        return False   # strong downtrend -- LONG reversal unreliable
+    if sweep_type == "SWEEP_HIGH" and bullish_count > 7:
+        return False   # strong uptrend -- SHORT reversal unreliable
+
+    # Gate 3: minimum bounce size -- sweep candle must close at least 5pts back on reversal side
+    sweep_bar = df_m5.iloc[-candles_ago]
+    if sweep_type == "SWEEP_LOW":
+        bounce_size = float(sweep_bar["close"]) - level
+        if bounce_size < 5.0:
+            return False   # close too near swept level -- not a real reversal
+    else:  # SWEEP_HIGH
+        bounce_size = level - float(sweep_bar["close"])
+        if bounce_size < 5.0:
+            return False   # close too near swept level -- not a real reversal
+
+    return True
+
+
 def detect_liquidity_sweep(df_m5, overnight_range, orb_high=0.0, orb_low=0.0,
                            as_of_time=None):
     """
@@ -172,7 +221,8 @@ def detect_liquidity_sweep(df_m5, overnight_range, orb_high=0.0, orb_low=0.0,
                 if sweep_type == "SWEEP_HIGH":
                     # Wick above level, body closes back below
                     wick = float(bar["high"]) - level
-                    if wick >= SWEEP_WICK_MIN_POINTS and float(bar["close"]) < level:
+                    if (wick >= SWEEP_WICK_MIN_POINTS and float(bar["close"]) < level
+                            and _sweep_confirmed(df_m5, candles_ago, sweep_type, level)):
                         result.update({
                             "detected":    True,
                             "type":        "SWEEP_HIGH",
@@ -188,7 +238,8 @@ def detect_liquidity_sweep(df_m5, overnight_range, orb_high=0.0, orb_low=0.0,
                 elif sweep_type == "SWEEP_LOW":
                     # Wick below level, body closes back above
                     wick = level - float(bar["low"])
-                    if wick >= SWEEP_WICK_MIN_POINTS and float(bar["close"]) > level:
+                    if (wick >= SWEEP_WICK_MIN_POINTS and float(bar["close"]) > level
+                            and _sweep_confirmed(df_m5, candles_ago, sweep_type, level)):
                         result.update({
                             "detected":    True,
                             "type":        "SWEEP_LOW",
@@ -209,7 +260,8 @@ def detect_liquidity_sweep(df_m5, overnight_range, orb_high=0.0, orb_low=0.0,
             for granularity in [100, 50]:
                 nearest = round(float(bar["high"]) / granularity) * granularity
                 wick_h  = float(bar["high"]) - nearest
-                if wick_h >= SWEEP_WICK_MIN_POINTS and float(bar["close"]) < nearest:
+                if (wick_h >= SWEEP_WICK_MIN_POINTS and float(bar["close"]) < nearest
+                        and _sweep_confirmed(df_m5, candles_ago, "SWEEP_HIGH", nearest)):
                     result.update({
                         "detected":    True,
                         "type":        "SWEEP_HIGH",
@@ -224,7 +276,8 @@ def detect_liquidity_sweep(df_m5, overnight_range, orb_high=0.0, orb_low=0.0,
 
                 nearest = round(float(bar["low"]) / granularity) * granularity
                 wick_l  = nearest - float(bar["low"])
-                if wick_l >= SWEEP_WICK_MIN_POINTS and float(bar["close"]) > nearest:
+                if (wick_l >= SWEEP_WICK_MIN_POINTS and float(bar["close"]) > nearest
+                        and _sweep_confirmed(df_m5, candles_ago, "SWEEP_LOW", nearest)):
                     result.update({
                         "detected":    True,
                         "type":        "SWEEP_LOW",
@@ -271,7 +324,8 @@ def detect_liquidity_sweep(df_m5, overnight_range, orb_high=0.0, orb_low=0.0,
                         continue
                     if sweep_type == "SWEEP_HIGH":
                         wick = float(bar["high"]) - level
-                        if wick >= SWEEP_WICK_MIN_POINTS and float(bar["close"]) < level:
+                        if (wick >= SWEEP_WICK_MIN_POINTS and float(bar["close"]) < level
+                                and _sweep_confirmed(df_m5, candles_ago, sweep_type, level)):
                             result.update({
                                 "detected":    True,
                                 "type":        "SWEEP_HIGH",
@@ -285,7 +339,8 @@ def detect_liquidity_sweep(df_m5, overnight_range, orb_high=0.0, orb_low=0.0,
                             return result
                     else:
                         wick = level - float(bar["low"])
-                        if wick >= SWEEP_WICK_MIN_POINTS and float(bar["close"]) > level:
+                        if (wick >= SWEEP_WICK_MIN_POINTS and float(bar["close"]) > level
+                                and _sweep_confirmed(df_m5, candles_ago, sweep_type, level)):
                             result.update({
                                 "detected":    True,
                                 "type":        "SWEEP_LOW",
