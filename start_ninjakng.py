@@ -582,6 +582,7 @@ def _run_scan_cycle(compliance, trade_manager, paper_mode, scan_count, instrumen
             tp2=risk["tp2_price"],
             tp3=risk["tp3_price"],
             paper_trading=paper_mode,
+            atr_m5=tech.get("atr_m5", 0),
         )
 
         if signal.get("status") == "ERROR":

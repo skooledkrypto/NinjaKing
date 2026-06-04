@@ -53,6 +53,7 @@ def write_signal(
     paper_trading=True,
     db_path=None,
     instrument=None,
+    atr_m5=None,
 ):
     """
     Submit an order signal.
@@ -110,17 +111,22 @@ def write_signal(
     if os.path.exists(filled_path):
         os.remove(filled_path)
 
-    # Hard reject if stop exceeds NT8 price band limit -- do NOT cap and trade
+    # Hard reject if stop exceeds CME dynamic price band -- do NOT cap and trade
     stop_distance = abs(entry_price - stop_loss)
-    log.info(
-        "Stop distance: entry=%.2f stop=%.2f distance=%.1f pts (max=%d)",
-        entry_price, stop_loss, stop_distance, MAX_NT8_STOP_POINTS,
+    _atr          = float(atr_m5) if atr_m5 else 0.0
+    dynamic_cap   = (
+        min(float(MAX_NT8_STOP_POINTS), max(20.0, _atr * 0.6))
+        if _atr > 0 else float(MAX_NT8_STOP_POINTS)
     )
-    if stop_distance > MAX_NT8_STOP_POINTS:
+    log.info(
+        "Stop distance: %.1fpts (ATR=%.1f, dynamic_cap=%.0f) entry=%.2f stop=%.2f",
+        stop_distance, _atr, dynamic_cap, entry_price, stop_loss,
+    )
+    if stop_distance > dynamic_cap:
         result["status"] = "ERROR"
         result["error"]  = (
-            "Stop distance %.1f pts exceeds NT8 limit of %d pts (MFFU band) — REJECTED (entry=%.2f stop=%.2f)"
-            % (stop_distance, MAX_NT8_STOP_POINTS, entry_price, stop_loss)
+            "Stop %.1fpts > dynamic cap %.0fpts at ATR=%.1f — REJECTED (entry=%.2f stop=%.2f)"
+            % (stop_distance, dynamic_cap, _atr, entry_price, stop_loss)
         )
         log.error("!!! TRADE REJECTED: %s", result["error"])
         return result

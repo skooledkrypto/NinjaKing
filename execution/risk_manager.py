@@ -96,10 +96,18 @@ def calculate_position_size(
             return result
 
         from config import MAX_STOP_POINTS
-        if stop_distance > MAX_STOP_POINTS:
+        dynamic_cap = (
+            min(float(MAX_STOP_POINTS), max(20.0, atr_m5 * 0.6))
+            if atr_m5 > 0 else float(MAX_STOP_POINTS)
+        )
+        log.info(
+            "Stop distance: %.1fpts (ATR=%.1f, dynamic_cap=%.0f)",
+            stop_distance, atr_m5, dynamic_cap,
+        )
+        if stop_distance > dynamic_cap:
             log.warning(
-                "calculate_position_size: REJECTED -- stop distance %.1fpts exceeds %dpt max -- skip",
-                stop_distance, MAX_STOP_POINTS,
+                "calculate_position_size: REJECTED -- stop %.1fpts > dynamic cap %.0fpts at ATR=%.1f -- skip",
+                stop_distance, dynamic_cap, atr_m5,
             )
             result["contracts"] = 0
             return result
