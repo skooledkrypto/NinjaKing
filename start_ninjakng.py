@@ -70,7 +70,52 @@ def startup_checks():
         actlog("Database init failed: %s" % str(e))
         ok = False
 
-    # 2. API key
+    # 2. H4 / H1 historical data — auto-seed if thin
+    try:
+        import csv as _csv
+        from config import BASE_DIR as _BASE_DIR
+
+        def _count_bars(csv_path):
+            if not os.path.exists(csv_path):
+                return 0
+            try:
+                with open(csv_path, newline="") as _f:
+                    return max(0, sum(1 for _ in _csv.reader(_f)) - 1)
+            except Exception:
+                return 0
+
+        _h4_path = os.path.join(_BASE_DIR, "shared", "candles", "h4.csv")
+        _h4_bars = _count_bars(_h4_path)
+        if _h4_bars < 50:
+            actlog("H4 thin data — %d bars (need 50) — seeding..." % _h4_bars)
+            try:
+                from data.seed_h4 import seed as _seed_h4
+                _seed_h4()
+                _h4_bars = _count_bars(_h4_path)
+                actlog("H4 seeded — %d bars loaded" % _h4_bars)
+            except Exception as _se:
+                actlog("H4 seed failed: %s" % str(_se))
+        else:
+            actlog("H4 data OK — %d bars" % _h4_bars)
+
+        _h1_path = os.path.join(_BASE_DIR, "shared", "candles", "h1.csv")
+        _h1_bars = _count_bars(_h1_path)
+        if _h1_bars < 100:
+            actlog("H1 thin data — %d bars (need 100) — seeding..." % _h1_bars)
+            try:
+                from data.seed_h1 import seed as _seed_h1
+                _seed_h1()
+                _h1_bars = _count_bars(_h1_path)
+                actlog("H1 seeded — %d bars loaded" % _h1_bars)
+            except Exception as _se:
+                actlog("H1 seed failed: %s" % str(_se))
+        else:
+            actlog("H1 data OK — %d bars" % _h1_bars)
+
+    except Exception as e:
+        actlog("H4/H1 seed check error: %s" % str(e))
+
+    # 3. API key
     try:
         from config import ANTHROPIC_API_KEY
         if ANTHROPIC_API_KEY and ANTHROPIC_API_KEY != "your_anthropic_api_key_here":
@@ -150,7 +195,7 @@ def _run_scan_cycle(compliance, trade_manager, paper_mode, scan_count, instrumen
     Returns (signal_taken: bool, stage: str, scan_record: dict)
     Logs key events via actlog() as they happen.
     """
-    from config import DB_PATH, AI_CONFIDENCE_THRESHOLD, MAX_OPEN_POSITIONS
+    from config import DB_PATH, AI_CONFIDENCE_THRESHOLD, MAX_OPEN_POSITIONS, MAX_STOP_POINTS
     from data.session_filter import is_in_kill_zone, is_flat_close_time
     from data.news_filter import is_news_blackout
     from data.nt8_reader import get_candles, is_bridge_connected
@@ -469,6 +514,24 @@ def _run_scan_cycle(compliance, trade_manager, paper_mode, scan_count, instrumen
             "session":      session_info,
         }
 
+        # Pre-AI stale FVG check — skip AI if price has drifted >25pts from entry
+        _preflight_entry = float(_entry_fvg_snap.get("entry_price", 0))
+        _preflight_price = float(df_m5.iloc[-1]["close"])
+        if _preflight_entry > 0 and abs(_preflight_price - _preflight_entry) > 25.0:
+            _stale_gap = abs(_preflight_price - _preflight_entry)
+            log.info(
+                "STALE_FVG: price %.2f is %.1fpts from entry %.2f (>25pt) -- skip AI",
+                _preflight_price, _stale_gap, _preflight_entry,
+            )
+            actlog("STALE_FVG: price %.2f is %.1fpts from entry %.2f — skip" % (
+                _preflight_price, _stale_gap, _preflight_entry))
+            rec.update(
+                stage="STALE_FVG",
+                skip_reason="Price %.2f is %.1fpts from FVG %.2f (>25pt limit)" % (
+                    _preflight_price, _stale_gap, _preflight_entry),
+            )
+            continue
+
         ai = get_ai_decision(signal_package)
 
         rec["ai_called"]     = True
@@ -550,7 +613,23 @@ def _run_scan_cycle(compliance, trade_manager, paper_mode, scan_count, instrumen
         )
 
         if risk["contracts"] < 1:
-            rec.update(stage="NO_FVG", skip_reason="Risk calc returned 0 contracts")
+            _stop_dist_check = abs(
+                float(entry_fvg.get("entry_price", 0)) - float(entry_fvg.get("stop_loss", 0))
+            )
+            _cap_check = (
+                min(float(MAX_STOP_POINTS), max(20.0, _atr_now * 0.6))
+                if _atr_now > 0 else float(MAX_STOP_POINTS)
+            )
+            if _stop_dist_check > _cap_check:
+                actlog("STOP_TOO_WIDE: %.1fpts > cap %.1fpts (ATR=%.1f) — rejected" % (
+                    _stop_dist_check, _cap_check, _atr_now))
+                rec.update(
+                    stage="STOP_TOO_WIDE",
+                    skip_reason="Stop %.1fpts > dynamic_cap %.1fpts (ATR=%.1f)" % (
+                        _stop_dist_check, _cap_check, _atr_now),
+                )
+            else:
+                rec.update(stage="NO_FVG", skip_reason="Risk calc returned 0 contracts")
             continue
 
         # DEDUP — 4-tuple with rounded prices prevents tick-move bypass (Fix 3 Python side)

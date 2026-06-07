@@ -105,9 +105,9 @@ def calculate_position_size(
             stop_distance, atr_m5, dynamic_cap,
         )
         if stop_distance > dynamic_cap:
-            log.warning(
-                "calculate_position_size: REJECTED -- stop %.1fpts > dynamic cap %.0fpts at ATR=%.1f -- skip",
-                stop_distance, dynamic_cap, atr_m5,
+            log.critical(
+                "STOP_TOO_WIDE: %.1fpts > dynamic_cap=%.1fpts (ATR=%.1f, MAX=%d) — rejecting",
+                stop_distance, dynamic_cap, atr_m5, int(MAX_STOP_POINTS),
             )
             result["contracts"] = 0
             return result

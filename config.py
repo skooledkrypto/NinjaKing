@@ -25,7 +25,7 @@ PROP_FIRM_MODE   = True   # TradeDay evaluation active -- all compliance rules e
 # --------------------------------------------------------------
 # ACCOUNT
 # --------------------------------------------------------------
-ACCOUNT_BALANCE   = 50000.0  # TradeDay FastPass EOD $50k starting balance
+ACCOUNT_BALANCE   = 49654.85  # TradeDay FastPass EOD $50k starting balance
 INSTRUMENT        = "MNQ"    # Primary instrument (MNQ = Micro E-mini NASDAQ)
 ACCOUNT_CURRENCY  = "USD"
 
@@ -103,6 +103,7 @@ TRADEDAY_PROFIT_SPLIT              = 0.80   # 80% profit split to trader
 
 # Centralized stop cap -- enforced in risk_manager, signal_writer, and NinjaKingStrategy.cs
 MAX_STOP_POINTS = 40  # Disabled MFFU-specific ATR filter -- TradeDay has no stop band limit
+MAX_DD_FLOOR    = 48000.00  # Minimum account equity floor (trailing drawdown stop)
 
 # --------------------------------------------------------------
 # SESSIONS (Eastern Time -- handles EST and EDT automatically)

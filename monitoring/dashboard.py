@@ -444,6 +444,8 @@ def _build_header(account_id, paper_mode, acct, compliance, now_et):
     daily_pnl       = float(acct.get("daily_pnl",        0.0))
     eval_pnl        = float(acct.get("eval_total_pnl",   0.0))
     days            = int(acct.get("eval_days_traded",   0))
+    eod_dd_floor    = float(acct.get("eod_dd_floor",     48000.0))
+    dd_cushion      = balance - eod_dd_floor
     loss_used       = float(compliance.get("daily_loss_used",          0.0))
     consist_s       = str(compliance.get("consistency_level",          "OK"))
     consist_p       = float(compliance.get("consistency_pct_of_total", 0.0))
@@ -471,6 +473,9 @@ def _build_header(account_id, paper_mode, acct, compliance, now_et):
     inner.append("\n")
     inner.append("Daily Loss: $%.0f/$800 " % loss_used)
     inner.append_text(_bar(loss_used, 800, 10))
+    inner.append("   DD Floor: $%s  Cushion: " % "{:,.0f}".format(eod_dd_floor), style="dim")
+    _cushion_col = "bold green" if dd_cushion > 500 else "bold yellow" if dd_cushion > 200 else "bold red"
+    inner.append("$%s" % "{:,.0f}".format(dd_cushion), style=_cushion_col)
     inner.append("   Consistency: %.1f%%  " % consist_p)
     inner.append(consist_s, style=consist_col)
 
@@ -804,10 +809,12 @@ def _build_bridge(live):
 def _build_compact(acct, compliance, live, positions, trades_today,
                    sig_activity, paper_mode, now_et):
     """Plain-text compact view for small terminals — ~8 lines."""
-    balance   = float(acct.get("balance",        50000.0))
-    daily_pnl = float(acct.get("daily_pnl",      0.0))
-    eval_pnl  = float(acct.get("eval_total_pnl", 0.0))
-    loss_used = float(compliance.get("daily_loss_used", 0.0))
+    balance      = float(acct.get("balance",        50000.0))
+    daily_pnl    = float(acct.get("daily_pnl",      0.0))
+    eval_pnl     = float(acct.get("eval_total_pnl", 0.0))
+    eod_dd_floor = float(acct.get("eod_dd_floor",   48000.0))
+    dd_cushion   = balance - eod_dd_floor
+    loss_used    = float(compliance.get("daily_loss_used", 0.0))
     bias      = live["bias"]
     strength  = live["strength"]
     zone      = live["zone_name"]
@@ -836,6 +843,9 @@ def _build_compact(acct, compliance, live, positions, trades_today,
     t.append("Loss: $%.0f/$800  " % loss_used)
     t.append("Eval: %s$%.0f/$3,000\n" % ("+" if eval_pnl >= 0 else "", eval_pnl),
              style=_pnl_style(eval_pnl))
+    _cushion_col = "bold green" if dd_cushion > 500 else "bold yellow" if dd_cushion > 200 else "bold red"
+    t.append("DD Floor: $%s  Cushion: " % "{:,.0f}".format(eod_dd_floor), style="dim")
+    t.append("$%s\n" % "{:,.0f}".format(dd_cushion), style=_cushion_col)
 
     t.append("H4: ")
     t.append("%s %d" % (bias, strength), style="bold " + bias_col)
