@@ -189,7 +189,7 @@ def _classify_ai_rejection(reasoning):
 
 def _run_scan_cycle(compliance, trade_manager, paper_mode, scan_count, instrument="MNQ",
                     taken_setups=None, grade_counts=None, in_kill_zone_flag=False,
-                    ai_nogo_setups=None, ai_timing_cooldowns=None):
+                    ai_nogo_setups=None, ai_timing_cooldowns=None, stale_fvg_cache=None):
     """
     One full scan cycle for a single instrument.
     Returns (signal_taken: bool, stage: str, scan_record: dict)
@@ -514,23 +514,41 @@ def _run_scan_cycle(compliance, trade_manager, paper_mode, scan_count, instrumen
             "session":      session_info,
         }
 
-        # Pre-AI stale FVG check — skip AI if price has drifted >25pts from entry
+        # Pre-AI stale FVG check — directional: block if missed run OR breakdown
         _preflight_entry = float(_entry_fvg_snap.get("entry_price", 0))
         _preflight_price = float(df_m5.iloc[-1]["close"])
-        if _preflight_entry > 0 and abs(_preflight_price - _preflight_entry) > 25.0:
-            _stale_gap = abs(_preflight_price - _preflight_entry)
-            log.info(
-                "STALE_FVG: price %.2f is %.1fpts from entry %.2f (>25pt) -- skip AI",
-                _preflight_price, _stale_gap, _preflight_entry,
+        if _preflight_entry > 0:
+            _is_long  = (_ai_sweep == "SWEEP_LOW")
+            _gap      = _preflight_price - _preflight_entry  # signed
+            _is_stale = (
+                (_is_long  and (_gap >  25.0 or _gap < -10.0)) or
+                (not _is_long and (_gap < -25.0 or _gap >  10.0))
             )
-            actlog("STALE_FVG: price %.2f is %.1fpts from entry %.2f — skip" % (
-                _preflight_price, _stale_gap, _preflight_entry))
-            rec.update(
-                stage="STALE_FVG",
-                skip_reason="Price %.2f is %.1fpts from FVG %.2f (>25pt limit)" % (
-                    _preflight_price, _stale_gap, _preflight_entry),
-            )
-            continue
+            if _is_stale:
+                # Cache: suppress repeated log spam for the same fingerprint for 5 min
+                _stale_cached = (
+                    stale_fvg_cache is not None
+                    and ai_fp in stale_fvg_cache
+                    and time.time() < stale_fvg_cache[ai_fp]
+                )
+                if not _stale_cached:
+                    _reason = ("missed_run" if (
+                        (_is_long and _gap > 25.0) or (not _is_long and _gap < -25.0)
+                    ) else "breakdown")
+                    log.info(
+                        "STALE_FVG: price %.2f gap %+.1fpts from entry %.2f (%s) -- skip AI",
+                        _preflight_price, _gap, _preflight_entry, _reason,
+                    )
+                    actlog("STALE_FVG (%s): price %.2f gap %+.1fpts from FVG %.2f — skip" % (
+                        _reason, _preflight_price, _gap, _preflight_entry))
+                    if stale_fvg_cache is not None:
+                        stale_fvg_cache[ai_fp] = time.time() + 300.0  # 5-min TTL
+                rec.update(
+                    stage="STALE_FVG",
+                    skip_reason="Price %.2f gap %+.1fpts from FVG %.2f" % (
+                        _preflight_price, _gap, _preflight_entry),
+                )
+                continue
 
         ai = get_ai_decision(signal_package)
 
@@ -836,6 +854,7 @@ def _trading_loop(paper_mode):
     taken_setups        = set()
     ai_nogo_setups      = {}      # structural rejections -- fp -> expiry_epoch (30-min TTL)
     ai_timing_cooldowns = {}      # timing rejections -- fingerprint -> start_epoch, 5-min block
+    stale_fvg_cache     = {}      # stale FVG fingerprints -- fp -> expiry_epoch (5-min TTL)
     grade_counts        = {"aplus_taken": 0, "a_skipped": 0, "filtered": 0}
     _trade_date  = datetime.now(pytz.utc).astimezone(EASTERN).strftime("%Y-%m-%d")
 
@@ -953,6 +972,7 @@ def _trading_loop(paper_mode):
                     in_kill_zone_flag=now_in_kz,
                     ai_nogo_setups=ai_nogo_setups,
                     ai_timing_cooldowns=ai_timing_cooldowns,
+                    stale_fvg_cache=stale_fvg_cache,
                 )
                 _log_scan(rec)
             except Exception as e:
@@ -971,6 +991,7 @@ def _trading_loop(paper_mode):
                         in_kill_zone_flag=now_in_kz,
                         ai_nogo_setups=ai_nogo_setups,
                         ai_timing_cooldowns=ai_timing_cooldowns,
+                        stale_fvg_cache=stale_fvg_cache,
                     )
                     _log_scan(rec_mes)
                 except Exception as e:
