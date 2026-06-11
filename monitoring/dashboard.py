@@ -140,12 +140,19 @@ def _db_query(sql, params=()):
 
 
 def _fetch_account():
-    """Read account state: DB first, then state.txt fallback."""
+    """Read account state: DB first, then state.txt fallback, then config."""
     rows = _db_query(
         "SELECT * FROM account_state ORDER BY updated_at DESC LIMIT 1"
     )
     if rows:
         return rows[0]
+
+    try:
+        from config import ACCOUNT_BALANCE as _cfg_balance, MAX_DD_FLOOR as _cfg_floor
+    except Exception:
+        _cfg_balance = 50000.0
+        _cfg_floor   = 48000.0
+
     try:
         from config import BASE_DIR
         path = os.path.join(BASE_DIR, "shared", "account", "state.txt")
@@ -156,15 +163,15 @@ def _fetch_account():
                     k, _, v = line.strip().partition("=")
                     result[k.strip()] = v.strip()
             return {
-                "balance":          float(result.get("balance", 50000)),
-                "daily_pnl":        float(result.get("daily_pnl", 0)),
+                "balance":          float(result.get("balance",        _cfg_balance)),
+                "daily_pnl":        float(result.get("daily_pnl",      0)),
                 "eval_total_pnl":   float(result.get("eval_total_pnl", 0)),
-                "eval_days_traded": int(result.get("eval_days_traded", 0)),
-                "eod_dd_floor":     float(result.get("eod_dd_floor", 48000)),
+                "eval_days_traded": int(result.get("eval_days_traded",  0)),
+                "eod_dd_floor":     float(result.get("eod_dd_floor",   _cfg_floor)),
             }
     except Exception:
         pass
-    return {}
+    return {"balance": _cfg_balance, "eod_dd_floor": _cfg_floor}
 
 
 def _fetch_compliance():
@@ -282,8 +289,10 @@ def _fetch_live_data():
         "mes_bridge_ok":         False,
         "mes_bridge_status":     "OFF",
         "nt8_status":            "OFF",      # ACTIVE / CHECK NT8 / OFF
-        "strategy_enabled":      False,      # heartbeat fresh
-        "strategy_heartbeat_age": None,      # seconds since last heartbeat
+        "mnq_heartbeat_ok":  False,
+        "mnq_heartbeat_age": None,
+        "mes_heartbeat_ok":  False,
+        "mes_heartbeat_age": None,
         "signals_active":        False,
         "mnq_bar_count":     0,
         "mes_bar_count":     0,
@@ -333,15 +342,19 @@ def _fetch_live_data():
                     d["nt8_status"]    = "CHECK NT8"
                 break
 
-        # Signals folder + strategy heartbeat
+        # Signals folder + per-instrument strategy heartbeats
         sig_dir = os.path.join(BASE_DIR, "shared", "signals")
         if os.path.isdir(sig_dir):
             d["signals_active"] = True
-            hb_path = os.path.join(sig_dir, "strategy_heartbeat.txt")
-            if os.path.exists(hb_path):
-                hb_age = _now - os.path.getmtime(hb_path)
-                d["strategy_heartbeat_age"] = hb_age
-                d["strategy_enabled"]       = hb_age <= 120
+            for inst, ok_key, age_key in (
+                ("MNQ", "mnq_heartbeat_ok", "mnq_heartbeat_age"),
+                ("MES", "mes_heartbeat_ok", "mes_heartbeat_age"),
+            ):
+                hb_path = os.path.join(sig_dir, "strategy_heartbeat_%s.txt" % inst)
+                if os.path.exists(hb_path):
+                    hb_age = _now - os.path.getmtime(hb_path)
+                    d[age_key] = hb_age
+                    d[ok_key]  = hb_age <= 120
 
         from data.nt8_reader import get_candles, get_candles_mes, is_mes_bridge_connected
 
@@ -749,8 +762,10 @@ def _build_bridge(live):
     nt8_status   = live["nt8_status"]
     age_s        = live["bridge_age_secs"]
     sig_active   = live["signals_active"]
-    strat_ok     = live["strategy_enabled"]
-    strat_age    = live["strategy_heartbeat_age"]
+    mnq_hb_ok    = live["mnq_heartbeat_ok"]
+    mnq_hb_age   = live["mnq_heartbeat_age"]
+    mes_hb_ok    = live["mes_heartbeat_ok"]
+    mes_hb_age   = live["mes_heartbeat_age"]
 
     _COL = {
         "OK":        "bold green",
@@ -784,19 +799,25 @@ def _build_bridge(live):
 
     t.add_row("Status:", row)
 
+    def _hb_part(label, ok, age):
+        part = Text()
+        part.append_text(_dot(ok))
+        if ok:
+            part.append("%s LIVE" % label, style="bold green")
+            if age is not None:
+                part.append(" (%s)" % _age_str(age), style="dim")
+        elif age is not None:
+            part.append("%s DEAD" % label, style="bold red")
+            part.append(" — last hb %s — CHECK NT8!" % _age_str(age), style="bold red")
+        else:
+            part.append("%s DEAD" % label, style="bold red")
+            part.append(" — no heartbeat — CHECK NT8!", style="bold red")
+        return part
+
     strat_row = Text()
-    strat_row.append_text(_dot(strat_ok))
-    if strat_ok:
-        strat_row.append("NT8 Strategy ENABLED", style="bold green")
-        if strat_age is not None:
-            strat_row.append(" (heartbeat %s)" % _age_str(strat_age), style="dim")
-    elif strat_age is not None:
-        strat_row.append("NT8 Strategy DISABLED", style="bold red")
-        strat_row.append(" — last heartbeat %s — CHECK NT8!" % _age_str(strat_age),
-                         style="bold red")
-    else:
-        strat_row.append("NT8 Strategy DISABLED", style="bold red")
-        strat_row.append(" — no heartbeat received — CHECK NT8!", style="bold red")
+    strat_row.append_text(_hb_part("MNQ", mnq_hb_ok, mnq_hb_age))
+    strat_row.append("   ")
+    strat_row.append_text(_hb_part("MES", mes_hb_ok, mes_hb_age))
 
     t.add_row("Strategy:", strat_row)
     return t

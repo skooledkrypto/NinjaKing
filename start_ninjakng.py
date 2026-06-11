@@ -38,16 +38,25 @@ def actlog(msg):
 
 
 def _check_strategy_heartbeat():
-    """Return (ok, message). ok=False if heartbeat missing or older than 2 min."""
+    """Return (ok, message). ok=False if any instrument heartbeat is missing or stale."""
     try:
         from config import BASE_DIR
-        hb_path = os.path.join(BASE_DIR, "shared", "signals", "strategy_heartbeat.txt")
-        if not os.path.exists(hb_path):
-            return False, "strategy_heartbeat.txt not found"
-        age = time.time() - os.path.getmtime(hb_path)
-        if age > 120:
-            return False, "strategy_heartbeat.txt is %.0f seconds old (>2 min)" % age
-        return True, "ok (last heartbeat %.0fs ago)" % age
+        sig_dir = os.path.join(BASE_DIR, "shared", "signals")
+        results = []
+        all_ok = True
+        for inst in ("MNQ", "MES"):
+            hb_path = os.path.join(sig_dir, "strategy_heartbeat_%s.txt" % inst)
+            if not os.path.exists(hb_path):
+                results.append("%s: not found" % inst)
+                all_ok = False
+            else:
+                age = time.time() - os.path.getmtime(hb_path)
+                if age > 120:
+                    results.append("%s: %.0fs old (>2 min)" % (inst, age))
+                    all_ok = False
+                else:
+                    results.append("%s: ok (%.0fs ago)" % (inst, age))
+        return all_ok, " | ".join(results)
     except Exception as e:
         return False, "heartbeat check error: %s" % str(e)
 

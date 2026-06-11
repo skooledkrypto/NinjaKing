@@ -141,9 +141,9 @@ namespace NinjaTrader.NinjaScript.Strategies
 
                 _pendingPath    = Path.Combine(signalsDir, "pending.txt");
                 _filledPath     = Path.Combine(signalsDir, "filled.txt");
-                _heartbeatPath  = Path.Combine(signalsDir, "strategy_heartbeat.txt");
-                _statePath      = Path.Combine(ShareDir, "account", "state.txt");
                 _instrumentName = Instrument.MasterInstrument.Name;
+                _heartbeatPath  = Path.Combine(signalsDir, "strategy_heartbeat_" + _instrumentName + ".txt");
+                _statePath      = Path.Combine(ShareDir, "account", "state.txt");
 
                 Print("NinjaKingStrategy v4: initialized (unmanaged) -- ShareDir=" + ShareDir);
             }
