@@ -96,8 +96,13 @@ def calculate_position_size(
             return result
 
         from config import MAX_STOP_POINTS
+        # Stop-distance cap: floor 25pt (matches the 20-25pt bucket which is the
+        # most profitable bucket in shared/reports/dynamic_stop_cap_research.md --
+        # PF 2.94, +$158 avg/trade), scales with ATR*0.6, hard ceiling at
+        # MAX_STOP_POINTS=40 (matches NT8 layer and validated backtest).
+        # Do NOT lower below 25pt -- the validated edge needs the 20-25pt bucket.
         dynamic_cap = (
-            min(float(MAX_STOP_POINTS), max(20.0, atr_m5 * 0.6))
+            min(float(MAX_STOP_POINTS), max(25.0, atr_m5 * 0.6))
             if atr_m5 > 0 else float(MAX_STOP_POINTS)
         )
         log.info(
@@ -146,7 +151,7 @@ def calculate_position_size(
         contracts     = max(1, math.floor(raw_contracts * combined_mult))
         contracts     = min(contracts, MAX_CONTRACTS)
 
-        MAX_REASONABLE_CONTRACTS = 6
+        MAX_REASONABLE_CONTRACTS = 5  # TradeDay FastPass $50k hard cap (5/50 rule -- confirmed)
         if contracts > MAX_REASONABLE_CONTRACTS:
             log.critical(
                 "CRITICAL: contracts=%d exceeds reasonable cap=%d — capping "
@@ -155,6 +160,22 @@ def calculate_position_size(
                 raw_contracts, combined_mult, stop_distance, balance,
             )
             contracts = MAX_REASONABLE_CONTRACTS
+
+        # MES validation cap: MES is a new live instrument on an unvalidated
+        # pipeline -- keep it tiny until clean fills accumulate (mirror of the
+        # EMA-bounce validation cap). Raise MES_MAX_CONTRACTS_VALIDATION in config
+        # after ~15 clean MES fills.
+        if instrument == "MES":
+            try:
+                from config import MES_MAX_CONTRACTS_VALIDATION
+            except ImportError:
+                MES_MAX_CONTRACTS_VALIDATION = 0
+            if MES_MAX_CONTRACTS_VALIDATION and contracts > MES_MAX_CONTRACTS_VALIDATION:
+                log.warning(
+                    "MES validation cap: %d -> %d contracts (raise after clean fills)",
+                    contracts, MES_MAX_CONTRACTS_VALIDATION,
+                )
+                contracts = MES_MAX_CONTRACTS_VALIDATION
 
         actual_risk   = contracts * stop_distance * POINT_VALUE
 

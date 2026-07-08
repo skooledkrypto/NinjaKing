@@ -75,6 +75,16 @@ EMA_BOUNCE_MAX_CONTRACTS = 1  # Hard cap for EMA bounce during live validation (
 EMA_BOUNCE_ENABLED       = False  # Shelved: 45% WR failed live validation -- do not enable on eval account
 
 # --------------------------------------------------------------
+# MES (second chart) -- VALIDATION MODE
+# MES is a NEW live instrument on an UNVALIDATED execution pipeline. It shares
+# the combined daily-loss / DD / position caps with MNQ, so it cannot blow the
+# account independently -- but it is CORRELATED to MNQ (same regime), so it adds
+# exposure, not diversification. Start tiny and prove clean fills before scaling.
+# Raise MES_MAX_CONTRACTS_VALIDATION toward MAX_CONTRACTS_MES only after ~15 clean,
+# ledger-reconciled MES fills. 0 = use full ATR sizing (NOT recommended yet).
+MES_MAX_CONTRACTS_VALIDATION = 1
+
+# --------------------------------------------------------------
 # PROP FIRM RULES -- TradeDay FastPass EOD $50k
 # Platform: NinjaTrader 8 via CQG
 # These match real TradeDay rules. Do not change without verification.

@@ -142,6 +142,25 @@ override (e.g. a controlled Sim test): set `REQUIRE_GROUND_TRUTH_BALANCE=False`.
    correlated instruments. Per `shared/reports/strategy_research_final.md`: MNQ+MES are
    the same regime; frequency comes from account count, not new strategies.
 
+## Multi-chart readiness (2026-07-08)
+Software is multi-chart-ready; MES is one flag + NT8 setup away, gated by safety:
+- MES sizing capped to `MES_MAX_CONTRACTS_VALIDATION=1` (raise after ~15 clean MES fills).
+- Combined daily-loss/DD/position caps (now on the REAL account) govern all charts
+  together -- a 2nd chart cannot blow the account independently, but MES is CORRELATED
+  to MNQ (adds exposure, not diversification).
+- `tests/verify_multichart_ready.py` -- one-command pre-flight: checks each active
+  chart's strategy heartbeat + state file, the real balance feed, the ground-truth gate,
+  and combined caps. MNQ currently READY.
+- Scan-log funnel reality (why frequency is capped): dominant blockers are H4_NEUTRAL
+  (no bias) and the ATR/stop cap (ATR_TOO_HIGH + STOP_TOO_WIDE) -- both by-design and
+  validated. Stop width is NOT the main limiter. MES adds correlated setups, not new edge.
+
+**GO GATE before MES trades live on the eval:**
+  (a) confirm the executions ledger populates on a real fill (NT8 Playback or first MNQ
+      trade), (b) v13 Sim101 checklist A-F PASS, (c) `verify_multichart_ready.py` all PASS
+  with MES set up. Then set `MES_ENABLED=True` and add Bridge+Strategy to an MES 5-min
+  chart on the same account.
+
 ---
 
 ## Do-not-relitigate (already decided, backed by backtests)
