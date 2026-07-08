@@ -123,24 +123,21 @@ def get_account_state(db_path=None):
         "equity":                ACCOUNT_BALANCE,
         "session_date":          datetime.now().strftime("%Y-%m-%d"),
         "updated_at":            None,
+        "balance_feed":          False,   # True only when a real balance= feed was read
         "source":                "default",
     }
 
-    state_path = os.path.join(_shared_dir(), "account", "state.txt")
-    try:
-        if not os.path.exists(state_path):
-            return default
+    account_dir = os.path.join(_shared_dir(), "account")
 
-        result = dict(default)
-        result["source"] = "file"
+    float_keys = {
+        "balance", "equity", "unrealized_pnl", "daily_pnl",
+        "starting_balance", "eod_dd_floor",
+    }
+    int_keys = {"open_positions"}
 
-        float_keys = {
-            "balance", "equity", "unrealized_pnl", "daily_pnl",
-            "starting_balance", "eod_dd_floor",
-        }
-        int_keys = {"open_positions"}
-
-        with open(state_path, "r", encoding="utf-8") as f:
+    def _parse_state_file(path, result):
+        # utf-8-sig strips NinjaTrader's UTF-8 BOM (else the first key is missed).
+        with open(path, "r", encoding="utf-8-sig") as f:
             for line in f:
                 line = line.strip()
                 if "=" not in line:
@@ -149,15 +146,52 @@ def get_account_state(db_path=None):
                 key = key.strip()
                 val = val.strip()
                 try:
-                    if key in float_keys:
+                    if key == "unrealized_pnl":
+                        result["unrealized_pnl"] = result.get("unrealized_pnl", 0.0) + float(val)
+                    elif key in float_keys:
                         result[key] = float(val)
                     elif key in int_keys:
-                        result[key] = int(val)
+                        result[key] = result.get(key, 0) + int(val)
                     elif key in ("session_date", "updated_at"):
                         result[key] = val
+                    elif key == "direction" and val.upper() != "FLAT":
+                        result["direction"] = val
                 except ValueError:
                     pass
 
+    try:
+        result      = dict(default)
+        found_any   = False
+
+        # 1. REAL account balance/equity/DD from NinjaKingMonitor v2's DEDICATED
+        #    file only. We do NOT read state.txt for balance: the old v1 monitor /
+        #    strategy write state.txt and v1 may carry the wrong account. Parse this
+        #    FIRST; the position files below have no balance= line so cannot clobber it.
+        balance_found = False
+        bpath = os.path.join(account_dir, "account_balance.txt")
+        if os.path.exists(bpath):
+            try:
+                with open(bpath, "r", encoding="utf-8-sig") as _bf:
+                    if any(l.strip().startswith("balance=") for l in _bf):
+                        _parse_state_file(bpath, result)
+                        balance_found = True
+                        found_any = True
+            except Exception:
+                pass
+
+        # 2. Per-instrument position files (state_MNQ.txt, state_MES.txt) for
+        #    direction / contracts / unrealized_pnl / current_price.
+        for inst in ("MNQ", "MES"):
+            inst_path = os.path.join(account_dir, "state_%s.txt" % inst)
+            if os.path.exists(inst_path):
+                _parse_state_file(inst_path, result)
+                found_any = True
+
+        if not found_any:
+            return default
+
+        result["balance_feed"] = balance_found   # True only if a real balance= was read
+        result["source"] = "file"
         return result
 
     except Exception as e:

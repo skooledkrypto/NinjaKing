@@ -1,6 +1,7 @@
 import os
 import sqlite3
 import logging
+import time
 from datetime import datetime
 
 import pytz
@@ -12,6 +13,96 @@ EASTERN = pytz.timezone("America/New_York")
 
 def _today_et():
     return datetime.now(pytz.utc).astimezone(EASTERN).strftime("%Y-%m-%d")
+
+
+def read_ground_truth_balance():
+    """
+    Read the REAL account balance written by NinjaKingMonitor.cs (v2) to
+    shared/account/account_balance.txt (the NT8 AccountItem.CashValue "balance="
+    line). Falls back to the legacy shared/account/state.txt for old Monitor builds.
+
+    This is the account's ground truth -- unlike the reconstructed P&L the bot
+    computes from 5-second price samples. Returns a dict:
+
+        {
+          "balance":    float or None,   # real CashValue, None if not present
+          "updated_at": str or None,     # "YYYY-MM-DD HH:MM:SS" from the file
+          "age_secs":   float or None,   # seconds since updated_at (None if unknown)
+          "fresh":      bool,            # True if balance present AND age <= max_age
+          "source":     str,             # file used, or "missing"/"no_balance_key"
+        }
+
+    IMPORTANT: the legacy state.txt is ALSO written by the strategy in a POSITION
+    format that has NO "balance=" line. In that case balance is None and fresh is
+    False -- exactly what we want: no real feed => block. Only a "balance=" line
+    from the Monitor counts as a present feed.
+    """
+    from config import BASE_DIR, GROUND_TRUTH_MAX_AGE_SECS
+
+    account_dir = os.path.join(BASE_DIR, "shared", "account")
+    # ONLY the dedicated NinjaKingMonitor v2 file counts as ground truth. We do
+    # NOT fall back to state.txt: the old v1 monitor and the strategy both write
+    # state.txt, and v1 could be writing the WRONG account (e.g. Sim101 $100k).
+    # Trusting a contaminated file would defeat the whole gate. No dedicated file
+    # => no feed => block (fail-safe).
+    source_name = "account_balance.txt"
+    path        = os.path.join(account_dir, source_name)
+
+    out = {"balance": None, "updated_at": None, "age_secs": None,
+           "fresh": False, "source": "missing"}
+
+    if not os.path.exists(path):
+        return out
+
+    balance    = None
+    updated_at = None
+    try:
+        # utf-8-sig: NinjaTrader's File.WriteAllText(Encoding.UTF8) prepends a BOM.
+        # Without -sig the first line parses as "﻿balance" and is missed.
+        with open(path, "r", encoding="utf-8-sig") as f:
+            for line in f:
+                line = line.strip()
+                if "=" not in line:
+                    continue
+                key, _, val = line.partition("=")
+                key = key.strip()
+                val = val.strip()
+                if key == "balance":
+                    try:
+                        balance = float(val)
+                    except ValueError:
+                        pass
+                elif key == "updated_at":
+                    updated_at = val
+    except Exception as e:
+        log.warning("read_ground_truth_balance: read failed: %s", str(e))
+        return out
+
+    out["updated_at"] = updated_at
+
+    if balance is None:
+        # File exists but has no "balance=" line (position-format state.txt).
+        out["source"] = "no_balance_key"
+        return out
+
+    out["balance"] = balance
+    out["source"]  = source_name
+
+    # Freshness: use the file's MODIFICATION TIME vs now (both absolute epoch
+    # seconds -- timezone-proof). We deliberately do NOT parse updated_at for
+    # freshness: NinjaTrader stamps it with DateTime.Now (the machine's LOCAL
+    # time), and this PC is not on Eastern, so a string compare against ET would
+    # be wrong by the UTC offset. mtime sidesteps that entirely. updated_at is
+    # kept only for display.
+    try:
+        out["age_secs"] = time.time() - os.path.getmtime(path)
+    except OSError:
+        out["age_secs"] = None
+
+    if out["age_secs"] is not None and out["age_secs"] <= float(GROUND_TRUTH_MAX_AGE_SECS):
+        out["fresh"] = True
+
+    return out
 
 
 class MFFUCompliance:
@@ -91,7 +182,78 @@ class MFFUCompliance:
         # Track which calendar date this instance was created for (midnight reset)
         self._session_date = _today_et()
 
+        # ------------------------------------------------------------------
+        # GROUND-TRUTH BALANCE GATE (position-integrity fix 2026-07-08)
+        # ------------------------------------------------------------------
+        # live_mode drives whether the real-balance feed is REQUIRED. In paper
+        # mode there is no NT8 account, so the gate is disabled automatically.
+        from config import PAPER_TRADING, REQUIRE_GROUND_TRUTH_BALANCE
+        self.live_mode            = not PAPER_TRADING
+        self.require_ground_truth = REQUIRE_GROUND_TRUTH_BALANCE
+        # Real account balance captured at the first fresh read of the day.
+        # Used to compute the REAL daily loss (balance drop since session start).
+        self._session_start_real_balance = None
+        self._session_start_real_date     = None
+
         self._load_state()
+
+    # ------------------------------------------------------------------
+    # GROUND-TRUTH BALANCE (real NT8 account, not reconstructed P&L)
+    # ------------------------------------------------------------------
+
+    def _real_daily_loss(self):
+        """
+        Compute today's REAL daily loss (positive dollars) from the live account
+        balance feed, or None if no fresh feed is available.
+
+        The real daily loss is (session-start real balance) - (current real
+        balance). We snapshot the session-start balance on the first fresh read
+        of each calendar day. This is independent of the bot's reconstructed
+        trade log, so it catches losses the reconstruction misses (e.g. an
+        untracked orphan position bleeding the real account).
+        """
+        gt = read_ground_truth_balance()
+        if not gt["fresh"] or gt["balance"] is None:
+            return None
+
+        today = _today_et()
+        # (Re)snapshot the session-start real balance at the first fresh read today.
+        if self._session_start_real_date != today or self._session_start_real_balance is None:
+            self._session_start_real_balance = gt["balance"]
+            self._session_start_real_date     = today
+            log.info("Ground-truth session-start balance snapped: $%.2f", gt["balance"])
+            return 0.0
+
+        drop = self._session_start_real_balance - gt["balance"]
+        return max(0.0, drop)
+
+    def check_ground_truth_feed(self):
+        """
+        Returns (ok, message). ok=False means: in LIVE mode we have NO fresh
+        real-balance feed and REQUIRE_GROUND_TRUTH_BALANCE is on, so new entries
+        must be refused -- the bot would otherwise be trading blind to the real
+        account. Always ok in paper mode or when the requirement is disabled.
+        """
+        if not self.live_mode or not self.require_ground_truth:
+            return True, "ground-truth gate off (paper mode or disabled)"
+
+        gt = read_ground_truth_balance()
+        if gt["fresh"]:
+            return True, "real balance feed fresh ($%.2f, %.0fs old)" % (
+                gt["balance"], gt["age_secs"] or 0.0)
+
+        # Not fresh -- explain precisely why so the operator can fix it.
+        if gt["source"] == "missing":
+            why = ("shared/account/account_balance.txt not found -- NinjaKingMonitor "
+                   "v2 not running / not recompiled / not added to the chart")
+        elif gt["source"] == "no_balance_key":
+            why = ("account_balance.txt has no 'balance=' line -- Monitor wrote a "
+                   "malformed file")
+        else:
+            why = "real balance feed is stale (%.0fs old > %ds max)" % (
+                gt["age_secs"] or -1.0,
+                int(__import__("config").GROUND_TRUTH_MAX_AGE_SECS))
+        return False, "NO GROUND-TRUTH BALANCE: %s" % why
 
     # ------------------------------------------------------------------
     # STATE PERSISTENCE
@@ -243,13 +405,58 @@ class MFFUCompliance:
         self.daily_pnl     = 0.0
         self._session_date = today
 
+    def _db_daily_pnl(self):
+        """
+        Compute today's realised P&L directly from the trades table.
+        This is the kill-switch source of truth: it is crash-safe (survives bot
+        restarts mid-session), immune to double-close accumulation in self.daily_pnl,
+        and always reflects the last log_trade_close() write.
+
+        Falls back to self.daily_pnl only if the DB is unavailable.
+        """
+        today = _today_et()
+        try:
+            conn = sqlite3.connect(self.db_path, timeout=5)
+            c = conn.cursor()
+            c.execute("""
+                SELECT COALESCE(SUM(pnl_dollars), 0.0)
+                  FROM trades
+                 WHERE date(entry_time) = ?
+                   AND status IN ('CLOSED', 'PARTIAL_CLOSE')
+                   AND pnl_dollars IS NOT NULL
+            """, (today,))
+            row = c.fetchone()
+            conn.close()
+            return float(row[0]) if row else 0.0
+        except Exception as e:
+            log.warning("_db_daily_pnl DB query failed, using in-memory value: %s", str(e))
+            return self.daily_pnl
+
     def check_daily_loss(self):
         """
         Rule: daily loss must not reach hard limit.
         Bot stops at $800 (buffer before $1,000 TradeDay limit).
         Returns True if trading is allowed.
+
+        Reads from trades table directly (not self.daily_pnl) so the kill switch
+        is accurate after a mid-session restart and cannot be confused by a
+        phantom double-close that inflates self.daily_pnl.
         """
-        loss = abs(min(self.daily_pnl, 0.0))
+        db_pnl        = self._db_daily_pnl()
+        recon_loss    = abs(min(db_pnl, 0.0))       # reconstructed (trade-log) loss
+
+        # Fail-safe: also consider the REAL account loss from the ground-truth
+        # balance feed and trip on whichever is WORSE. This can only stop trading
+        # EARLIER, never later -- it catches losses the reconstruction misses.
+        real_loss = self._real_daily_loss()
+        loss = recon_loss if real_loss is None else max(recon_loss, real_loss)
+
+        if real_loss is not None and abs(real_loss - recon_loss) > 1.0:
+            log.warning(
+                "check_daily_loss: reconstructed loss=$%.2f vs REAL loss=$%.2f "
+                "-- using worst ($%.2f). Divergence means the trade log does not "
+                "match the real account.", recon_loss, real_loss, loss,
+            )
         return loss < self.daily_loss_hard_stop
 
     def check_eod_drawdown(self):
@@ -347,6 +554,13 @@ class MFFUCompliance:
         message explains which rule is blocking.
         size_multiplier is applied to the calculated position size.
         """
+        # 0. Ground-truth balance feed -- in live mode, never trade blind to the
+        #    real account. If NinjaKingMonitor.cs is not feeding a fresh balance,
+        #    refuse new entries (a real limit could be breached invisibly).
+        gt_ok, gt_msg = self.check_ground_truth_feed()
+        if not gt_ok:
+            return False, gt_msg, 0.0
+
         # 1. Flat close time -- all positions must be closed
         if self.check_flat_close():
             return False, "FLAT_CLOSE: past %02d:%02d ET -- close all positions" % (
@@ -406,6 +620,7 @@ class MFFUCompliance:
         """
         Update daily and cumulative P&L after a trade closes.
         Call this with the realised P&L of each closed trade.
+        Saves state immediately so eval_total_pnl survives a mid-session restart.
         """
         self.daily_pnl      += pnl_dollars
         self.eval_total_pnl += pnl_dollars
@@ -413,6 +628,7 @@ class MFFUCompliance:
             "P&L update: trade=%.2f daily=%.2f cumulative=%.2f",
             pnl_dollars, self.daily_pnl, self.eval_total_pnl
         )
+        self._save_state()  # persist immediately -- crash-safe
 
     def end_session(self):
         """
@@ -478,7 +694,17 @@ class MFFUCompliance:
 
         qualified_payout, profitable_cnt, profitable_needed = self.check_profitable_days()
 
+        # Ground-truth balance feed status (real NT8 account vs reconstructed)
+        gt        = read_ground_truth_balance()
+        gt_ok, gt_msg = self.check_ground_truth_feed()
+        real_loss = self._real_daily_loss()
+
         return {
+            "gt_feed_ok":             gt_ok,
+            "gt_feed_msg":            gt_msg,
+            "gt_real_balance":        gt["balance"],
+            "gt_age_secs":            gt["age_secs"],
+            "gt_real_daily_loss":     real_loss,
             "can_trade":              can_trade,
             "message":                msg,
             "size_multiplier":        size_mult,

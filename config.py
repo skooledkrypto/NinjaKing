@@ -25,7 +25,7 @@ PROP_FIRM_MODE   = True   # TradeDay evaluation active -- all compliance rules e
 # --------------------------------------------------------------
 # ACCOUNT
 # --------------------------------------------------------------
-ACCOUNT_BALANCE   = 49654.85  # TradeDay FastPass EOD $50k starting balance
+ACCOUNT_BALANCE   = 49887.05  # TradeDay FastPass EOD $50k starting balance
 INSTRUMENT        = "MNQ"    # Primary instrument (MNQ = Micro E-mini NASDAQ)
 ACCOUNT_CURRENCY  = "USD"
 
@@ -36,7 +36,7 @@ ACCOUNT_CURRENCY  = "USD"
 # --------------------------------------------------------------
 SYMBOLS        = ["MNQ", "MES"]  # Active trading instruments
 PRIMARY_SYMBOL = "MNQ"           # Primary instrument for dashboard display
-MES_ENABLED    = True            # MES: Micro E-mini S&P 500 as second instrument
+MES_ENABLED    = False            # MES: Micro E-mini S&P 500 as second instrument
 
 # --------------------------------------------------------------
 # CONTRACT SPECS
@@ -59,10 +59,20 @@ MES_TICK_VALUE   = 1.25   # USD per tick
 # --------------------------------------------------------------
 RISK_PCT             = 0.005  # 0.5% of account per trade
 MAX_TRADES_PER_DAY   = 0      # 0 = unlimited -- only MFFU risk rules limit trading
-MAX_CONTRACTS_MNQ    = 15     # MFFU position limit for $50k MNQ
+MAX_CONTRACTS_MNQ    = 5      # TradeDay FastPass $50k hard cap (5/50 rule -- confirmed)
 MAX_CONTRACTS_NQ     = 3      # MFFU position limit for $50k NQ
 MAX_CONTRACTS_MES    = 6      # MFFU position limit for $50k MES
 MAX_OPEN_POSITIONS   = 3      # Max concurrent open positions per instrument
+
+# --------------------------------------------------------------
+# UNATTENDED OVERNIGHT CAPS
+# Applied on top of MFFU rules. Prevent runaway execution when
+# operator is asleep and cannot intervene.
+# --------------------------------------------------------------
+MAX_SESSION_TRADES     = 6  # Max total fills per kill-zone session (MNQ+MES combined); 0 = off
+MAX_COMBINED_POSITIONS = 2  # Max simultaneous open positions across all instruments
+EMA_BOUNCE_MAX_CONTRACTS = 1  # Hard cap for EMA bounce during live validation (raise after ~15 clean fills)
+EMA_BOUNCE_ENABLED       = False  # Shelved: 45% WR failed live validation -- do not enable on eval account
 
 # --------------------------------------------------------------
 # PROP FIRM RULES -- TradeDay FastPass EOD $50k
@@ -70,7 +80,7 @@ MAX_OPEN_POSITIONS   = 3      # Max concurrent open positions per instrument
 # These match real TradeDay rules. Do not change without verification.
 # Source: TradeDay support confirmation 2026-06
 # --------------------------------------------------------------
-MFFU_PROFIT_TARGET        = 3000.0  # $3,000 profit to pass
+MFFU_PROFIT_TARGET        = 7850.0  # TradeDay raised target to $7,850 (consistency rule: one big day was ~100% of profit)
 MFFU_DAILY_LOSS_LIMIT     = 1000.0  # Hard rule -- $1,000 max daily loss
 MFFU_DAILY_LOSS_HARD_STOP = 800.0   # Bot stops at $800 (buffer before $1,000 limit)
 MFFU_MAX_EOD_DD           = 2000.0  # Max EOD trailing drawdown
@@ -104,6 +114,77 @@ TRADEDAY_PROFIT_SPLIT              = 0.80   # 80% profit split to trader
 # Centralized stop cap -- enforced in risk_manager, signal_writer, and NinjaKingStrategy.cs
 MAX_STOP_POINTS = 40  # Disabled MFFU-specific ATR filter -- TradeDay has no stop band limit
 MAX_DD_FLOOR    = 48000.00  # Minimum account equity floor (trailing drawdown stop)
+
+# Latency slippage from file-bridge fill path (Python writes → NT8 polls → fills)
+# Applied adverse to entry fill in backtest; 1.5pt = conservative mid-range estimate.
+# Tune this once real fill data (intended vs actual price) accumulates in order_signals.
+LATENCY_SLIPPAGE_POINTS = 1.5
+
+# --------------------------------------------------------------
+# COMMISSION -- TradeDay (Tradovate clearing) round-turn rates.
+# Source: TradeDay published fee schedule (commission + exchange + clearing
+# + NFA). $1.40 RT is conservative; actual MNQ all-in ~$1.39.
+# All backtests MUST subtract this on every closed contract.
+# --------------------------------------------------------------
+COMMISSION_PER_RT_MNQ = 1.40   # USD per contract, round-turn
+COMMISSION_PER_RT_MES = 1.40   # USD per contract, round-turn
+
+# --------------------------------------------------------------
+# RESTRICTED EVENTS -- TradeDay compliance
+# Account must be FLAT during these events or face evaluation failure.
+# Bot blocks new entries within BUFFER window on each side and writes
+# flatten_requested.txt to signal NT8 CS to close open positions.
+# Update this list whenever TradeDay dashboard changes.
+# --------------------------------------------------------------
+RESTRICTED_EVENT_BUFFER_MINUTES = 15  # Block entries N min before and after each event
+
+RESTRICTED_EVENTS = [
+    # Format: (year, month, day, hour, minute, "EVENT_NAME")
+    # All times Eastern
+
+    # FOMC -- per TradeDay dashboard (decision day; must be flat at announcement)
+    # June 17 2026: rate decision 14:00 ET, Chair Warsh presser 14:30 ET
+    # Two entries + 15-min buffer each = blackout 13:45-14:45 ET
+    (2026, 6, 17, 14,  0, "FOMC"),          # 13:45-14:15 ET
+    (2026, 6, 17, 14, 30, "FOMC_PRESSER"),  # 14:15-14:45 ET
+
+    # EIA Petroleum Status Report -- every Wednesday 10:30 AM ET
+    (2026, 6,  3, 10, 30, "EIA"),
+    (2026, 6, 10, 10, 30, "EIA"),
+    (2026, 6, 17, 10, 30, "EIA"),
+    (2026, 6, 24, 10, 30, "EIA"),
+    (2026, 7,  1, 10, 30, "EIA"),
+    (2026, 7,  8, 10, 30, "EIA"),
+    # July 8 2026 FOMC Minutes -- 2:00 PM ET. (TradeDay dashboard shows 1:00 PM in
+    # CENTRAL time, confirmed by the user: 1:00 PM CT = 2:00 PM ET. EIA 10:30 ET
+    # line above is likewise the ET equivalent of the dashboard's 9:30 CT.)
+    (2026, 7,  8, 14,  0, "FOMC_MINUTES"),
+    (2026, 7, 15, 10, 30, "EIA"),
+    (2026, 7, 22, 10, 30, "EIA"),
+    (2026, 7, 29, 10, 30, "EIA"),
+    (2026, 8,  5, 10, 30, "EIA"),
+    (2026, 8, 12, 10, 30, "EIA"),
+    (2026, 8, 19, 10, 30, "EIA"),
+    (2026, 8, 26, 10, 30, "EIA"),
+    (2026, 9,  2, 10, 30, "EIA"),
+    (2026, 9, 10, 10, 30, "EIA"),  # Thu -- Labor Day (Sep 7 Mon) shifts this week
+    (2026, 9, 16, 10, 30, "EIA"),
+    (2026, 9, 23, 10, 30, "EIA"),
+    (2026, 9, 30, 10, 30, "EIA"),
+    (2026, 10,  7, 10, 30, "EIA"),
+    (2026, 10, 14, 10, 30, "EIA"),
+    (2026, 10, 21, 10, 30, "EIA"),
+    (2026, 10, 28, 10, 30, "EIA"),
+    (2026, 11,  4, 10, 30, "EIA"),
+    (2026, 11, 11, 10, 30, "EIA"),
+    (2026, 11, 18, 10, 30, "EIA"),
+    (2026, 11, 25, 10, 30, "EIA"),
+    (2026, 12,  2, 10, 30, "EIA"),
+    (2026, 12,  9, 10, 30, "EIA"),
+    (2026, 12, 16, 10, 30, "EIA"),
+    (2026, 12, 23, 10, 30, "EIA"),
+    (2026, 12, 30, 10, 30, "EIA"),
+]
 
 # --------------------------------------------------------------
 # SESSIONS (Eastern Time -- handles EST and EDT automatically)
@@ -190,6 +271,44 @@ CLAUDE_MODEL            = "claude-sonnet-4-6"
 AI_CONFIDENCE_THRESHOLD = 0.80  # GO at 80%+ confidence
 AI_MAX_RETRIES          = 3
 AI_RETRY_DELAY          = 2     # Seconds between retries
+
+# --------------------------------------------------------------
+# GROUND-TRUTH BALANCE GATE  (position-integrity fix 2026-07-08)
+# --------------------------------------------------------------
+# The bot's internal P&L is RECONSTRUCTED from 5-second price samples in
+# trade_manager (live mode). That reconstruction is not the real account:
+# on 2026-07-06 an untracked 10-lot orphan moved the REAL account +$4,279
+# while the bot's trade log only knew about -$746. Running the daily-loss
+# and drawdown kill switches off the reconstructed number means the account
+# can breach a real limit while the bot thinks it is fine.
+#
+# The real account balance is written by NinjaKingMonitor.cs (v2) to
+# shared/account/account_balance.txt as a "balance=" line (NT8 CashValue).
+# (Legacy state.txt with a balance= line is still accepted as a fallback.)
+# When that feed is present and fresh, the kill switch also checks the REAL
+# account and trips on whichever source is worse (fail-safe: can only stop
+# EARLIER, never later).
+#
+# REQUIRE_GROUND_TRUTH_BALANCE = True means: in LIVE mode, if there is no
+# fresh real-balance feed, REFUSE new entries. Trading blind on a prop eval
+# is how challenges get blown. Set False only to consciously accept that risk
+# (e.g. a controlled Sim test where NinjaKingMonitor is not loaded).
+REQUIRE_GROUND_TRUTH_BALANCE = True   # Block live entries when real balance feed is missing/stale
+GROUND_TRUTH_MAX_AGE_SECS    = 180    # Real-balance feed older than this counts as stale (Monitor writes every 30s)
+
+# --------------------------------------------------------------
+# NT8 BRIDGE TIMING
+# Python writes pending.txt and waits NT8_ACK_TIMEOUT_SECS for NT8 to ack.
+# On timeout, signal moves to PENDING_NT8 and an async poller watches
+# filled.txt for another NT8_FILL_POLL_SECS before declaring the trade lost.
+# NT8 itself rejects any signal it picks up older than NT8_SIGNAL_MAX_AGE_SECS,
+# or where current price has moved beyond max(PROXIMITY_FLOOR, stop*0.5) pts
+# from the intended entry -- a stale fill is worse than a missed trade.
+# --------------------------------------------------------------
+NT8_ACK_TIMEOUT_SECS     = 30      # Sync wait window for NT8 fill ack
+NT8_FILL_POLL_SECS       = 60      # Async poll window after sync timeout
+NT8_SIGNAL_MAX_AGE_SECS  = 45      # NT8 rejects pickups older than this
+NT8_PROXIMITY_FLOOR_PTS  = 20.0    # NT8 rejects if price gap > max(floor, stop_dist*0.5)
 
 # --------------------------------------------------------------
 # DATABASE
