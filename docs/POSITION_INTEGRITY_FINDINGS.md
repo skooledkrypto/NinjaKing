@@ -113,11 +113,24 @@ override (e.g. a controlled Sim test): set `REQUIRE_GROUND_TRUTH_BALANCE=False`.
      `shared/account/account_balance.txt` appears and updates every ~30s. Until then the
      live gate (correctly) blocks trading.
 
-2. **Stop reconstructing exits/P&L in live mode.**
-   - In live mode, `trades` exits + `compliance` cumulative P&L must be driven by the
-     **NT8 executions ledger**, not the 5-second price sample. Python monitor stays for
-     display + "should I request a flatten", but must not write authoritative P&L.
-   - Get `executions_YYYYMMDD.log` actually populating (OnExecutionUpdate -> ledger).
+2. **Stop reconstructing exits/P&L in live mode.** -- DONE 2026-07-08 (compliance side).
+   - `MFFUCompliance.refresh_from_ground_truth()` re-sources daily_pnl + eval_total_pnl
+     from the REAL account balance feed every check (live only). So daily-loss, EOD
+     drawdown, consistency, and profit-target all now run on ground truth.
+   - `trade_manager._close_position` / `_log_partial_close` no longer feed the
+     reconstructed (price-sample) P&L into compliance in live mode (that was the source
+     of the "-$514 BREAKEVEN"). Paper mode unchanged.
+   - Verified live: compliance eval_total = real balance - starting ($3,532.50), DD
+     headroom from real balance. Tests: 46 passed.
+   - NT8 side already wired: deployed strategy == repo v13, `OnExecutionUpdate ->
+     WriteExecutionLedger` appends every fill to `executions_YYYYMMDD.log`. The file is
+     empty only because nothing has traded since v13 deployed; it will populate on the
+     next fill and the digest already reconstructs true P&L + flags divergence from it.
+   - STILL OPEN (needs a live fill / NT8 Playback to validate): confirm the ledger
+     actually appends on a real fill; the `trades` table exit rows are still Python
+     reconstructions (flagged, not authoritative) -- optionally drive those from the
+     ledger too for clean WR/stats. NOTE: session-start daily-P&L anchor = first fresh
+     balance read of the day, so run the bot from before the open for a true anchor.
 
 3. **Complete the v13 Sim101 checklist (A-F).** This is THE gate. No live eval trading
    until every box is PASS -- especially Test D (never false-flatten a real trade).

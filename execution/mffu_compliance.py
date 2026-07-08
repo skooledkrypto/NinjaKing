@@ -201,31 +201,68 @@ class MFFUCompliance:
     # GROUND-TRUTH BALANCE (real NT8 account, not reconstructed P&L)
     # ------------------------------------------------------------------
 
+    def _maybe_snapshot_session_start(self, balance):
+        """Snapshot the session-start real balance on the first fresh read of the
+        day. Returns True if this call took the snapshot. NOTE: if the bot is
+        started mid-session, 'session start' is the first read, so daily P&L is
+        measured from there (conservative for a fresh start; run the bot from
+        before the open for a true start-of-day anchor)."""
+        today = _today_et()
+        if self._session_start_real_date != today or self._session_start_real_balance is None:
+            self._session_start_real_balance = balance
+            self._session_start_real_date     = today
+            log.info("Ground-truth session-start balance snapped: $%.2f", balance)
+            return True
+        return False
+
     def _real_daily_loss(self):
         """
         Compute today's REAL daily loss (positive dollars) from the live account
-        balance feed, or None if no fresh feed is available.
-
-        The real daily loss is (session-start real balance) - (current real
-        balance). We snapshot the session-start balance on the first fresh read
-        of each calendar day. This is independent of the bot's reconstructed
-        trade log, so it catches losses the reconstruction misses (e.g. an
-        untracked orphan position bleeding the real account).
+        balance feed, or None if no fresh feed is available. Independent of the
+        bot's reconstructed trade log, so it catches losses the reconstruction
+        misses (e.g. an untracked orphan bleeding the real account).
         """
         gt = read_ground_truth_balance()
         if not gt["fresh"] or gt["balance"] is None:
             return None
-
-        today = _today_et()
-        # (Re)snapshot the session-start real balance at the first fresh read today.
-        if self._session_start_real_date != today or self._session_start_real_balance is None:
-            self._session_start_real_balance = gt["balance"]
-            self._session_start_real_date     = today
-            log.info("Ground-truth session-start balance snapped: $%.2f", gt["balance"])
+        if self._maybe_snapshot_session_start(gt["balance"]):
             return 0.0
+        return max(0.0, self._session_start_real_balance - gt["balance"])
 
-        drop = self._session_start_real_balance - gt["balance"]
-        return max(0.0, drop)
+    def refresh_from_ground_truth(self):
+        """
+        In LIVE mode, re-source daily_pnl and eval_total_pnl from the REAL account
+        balance feed instead of the reconstructed trade log. This makes every
+        downstream check (daily loss, EOD drawdown, consistency, profit target)
+        run on ground truth. No-op (returns False) in paper mode or when there is
+        no fresh feed -- callers keep their existing reconstructed values then.
+
+        Ground truth:
+          eval_total_pnl = real_balance - eval starting_balance
+          daily_pnl      = real_balance - session-start real balance
+        """
+        if not self.live_mode:
+            return False
+        gt = read_ground_truth_balance()
+        if not gt["fresh"] or gt["balance"] is None:
+            return False
+
+        self._maybe_snapshot_session_start(gt["balance"])
+        real_balance = gt["balance"]
+
+        new_eval  = round(real_balance - self.starting_balance, 2)
+        new_daily = round(real_balance - self._session_start_real_balance, 2)
+
+        # Only log/save when something actually changed (avoid churn every cycle).
+        if abs(new_eval - self.eval_total_pnl) > 0.005 or abs(new_daily - self.daily_pnl) > 0.005:
+            log.info(
+                "Ground-truth refresh: eval_total %.2f->%.2f  daily %.2f->%.2f (real bal $%.2f)",
+                self.eval_total_pnl, new_eval, self.daily_pnl, new_daily, real_balance,
+            )
+            self.eval_total_pnl = new_eval
+            self.daily_pnl      = new_daily
+            self._save_state()
+        return True
 
     def check_ground_truth_feed(self):
         """
@@ -561,6 +598,11 @@ class MFFUCompliance:
         if not gt_ok:
             return False, gt_msg, 0.0
 
+        # Re-source daily/eval P&L from the REAL account before any risk check
+        # (live mode only; no-op in paper). Makes DD/consistency/target run on
+        # ground truth instead of the reconstructed trade log.
+        self.refresh_from_ground_truth()
+
         # 1. Flat close time -- all positions must be closed
         if self.check_flat_close():
             return False, "FLAT_CLOSE: past %02d:%02d ET -- close all positions" % (
@@ -675,6 +717,10 @@ class MFFUCompliance:
         Return a dict of current compliance state.
         Used by dashboard, tests, and start_ninjakng.
         """
+        # Re-source from the real account first (live mode only) so the dashboard
+        # and digest display ground truth, not reconstructed numbers.
+        self.refresh_from_ground_truth()
+
         current_balance  = self.starting_balance + self.eval_total_pnl
         daily_loss       = abs(min(self.daily_pnl, 0.0))
         dd_headroom      = current_balance - self.eod_dd_floor

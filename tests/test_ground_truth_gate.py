@@ -223,6 +223,55 @@ def test_daily_loss_trips_on_real_when_reconstruction_is_clean(monkeypatch):
     assert c.check_daily_loss() is False      # real -$850 > $800 hard stop -> blocked
 
 
+def test_refresh_from_ground_truth_sets_real_pnl(monkeypatch):
+    # Live mode: eval_total and daily P&L must come from the REAL balance, not the
+    # reconstructed trade log.
+    c = _fresh_compliance()
+    c.live_mode = True
+    c.starting_balance = 49887.05
+    seq = iter([
+        {"balance": 50000.0, "fresh": True, "updated_at": _now_et_str(0),
+         "age_secs": 1.0, "source": "account_balance.txt"},   # snapshot session start
+        {"balance": 51500.0, "fresh": True, "updated_at": _now_et_str(0),
+         "age_secs": 1.0, "source": "account_balance.txt"},   # +1500 on the day
+    ])
+    monkeypatch.setattr(mc, "read_ground_truth_balance", lambda: next(seq))
+    monkeypatch.setattr(c, "_save_state", lambda: None)       # don't touch the DB
+    c.refresh_from_ground_truth()   # snapshot at 50000
+    c.refresh_from_ground_truth()   # now 51500
+    assert round(c.eval_total_pnl, 2) == round(51500.0 - 49887.05, 2)  # vs eval start
+    assert round(c.daily_pnl, 2) == 1500.0                              # vs session start
+
+
+def test_refresh_noop_in_paper_mode(monkeypatch):
+    c = _fresh_compliance()
+    c.live_mode = False
+    c.eval_total_pnl = 123.0
+    monkeypatch.setattr(mc, "read_ground_truth_balance",
+                        lambda: {"balance": 99999.0, "fresh": True,
+                                 "updated_at": _now_et_str(0), "age_secs": 1.0,
+                                 "source": "account_balance.txt"})
+    assert c.refresh_from_ground_truth() is False
+    assert c.eval_total_pnl == 123.0   # untouched
+
+
+def test_dd_kill_uses_real_balance(monkeypatch):
+    # DD floor headroom must be judged on the REAL balance. Reconstruction thinks
+    # we're up, but the real account is $150 above the $1,800 hard-stop floor.
+    c = _fresh_compliance()
+    c.live_mode = True
+    c.starting_balance = 49887.05
+    c.eod_dd_floor = 49000.0        # hard-stop when within (max_dd - hard_stop)=200 of floor
+    # real balance 49150 -> headroom 150 < required 200 -> blocked
+    monkeypatch.setattr(mc, "read_ground_truth_balance",
+                        lambda: {"balance": 49150.0, "fresh": True,
+                                 "updated_at": _now_et_str(0), "age_secs": 1.0,
+                                 "source": "account_balance.txt"})
+    monkeypatch.setattr(c, "_save_state", lambda: None)
+    c.refresh_from_ground_truth()
+    assert c.check_eod_drawdown() is False
+
+
 def test_daily_loss_ok_when_both_sources_clean(monkeypatch):
     c = _fresh_compliance()
     c.daily_loss_hard_stop = 800.0

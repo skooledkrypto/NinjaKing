@@ -244,14 +244,25 @@ class TradeManager:
             pnl_pts, pnl_dollars, pnl_r, exit_reason
         )
 
-        if compliance:
+        # P&L into compliance: PAPER mode only. In LIVE mode this pnl_dollars is
+        # RECONSTRUCTED from a ~10s price sample (not an NT8 fill) -- feeding it to
+        # compliance is exactly what produced the fictional "-$514 BREAKEVEN".
+        # Live compliance P&L is re-sourced from the real account balance feed
+        # (MFFUCompliance.refresh_from_ground_truth) and the NT8 executions ledger.
+        if compliance and self.paper_trading:
             try:
                 compliance.update_pnl(pnl_dollars)
             except Exception as e:
                 log.warning("compliance.update_pnl failed: %s", str(e))
+        elif not self.paper_trading:
+            log.info(
+                "Live close %s [%s]: reconstructed pnl=$%.2f NOT fed to compliance "
+                "-- real P&L comes from the ground-truth balance feed / ledger",
+                pos.signal_id, exit_reason, pnl_dollars,
+            )
 
         # Live mode: NT8 Strategy manages all order execution (stop loss, TPs, flat close).
-        # Python's role here is compliance tracking and SQLite logging only.
+        # Python's role here is SQLite logging (estimated) + display only.
 
         self._save_trade_close(pos, exit_price, exit_reason, pnl_pts, pnl_dollars, pnl_r)
 
@@ -272,24 +283,49 @@ class TradeManager:
         }
 
     def _log_partial_close(self, pos, exit_price, reason, qty, compliance):
-        """Log a partial TP close."""
+        """Log a partial TP close and persist the leg to SQLite."""
         if pos.direction == "LONG":
             pnl_pts = exit_price - pos.entry_price
         else:
             pnl_pts = pos.entry_price - exit_price
 
         pnl_dollars = pnl_pts * qty * pos.point_value
+        risk_pts    = abs(pos.entry_price - pos.stop_loss)
+        pnl_r       = (pnl_pts / risk_pts) if risk_pts > 0 else 0.0
+
         log.info(
-            "Partial close (%s): %s x%d pnl=%.1fpts $%.2f",
-            reason, pos.signal_id, qty, pnl_pts, pnl_dollars
+            "Partial close (%s): %s x%d pnl=%.1fpts $%.2f %.2fR",
+            reason, pos.signal_id, qty, pnl_pts, pnl_dollars, pnl_r
         )
-        if compliance:
+        # PAPER only -- see _close_position: live reconstructed P&L must not drive
+        # compliance; it is re-sourced from the real account feed / NT8 ledger.
+        if compliance and self.paper_trading:
             try:
                 compliance.update_pnl(pnl_dollars)
             except Exception:
                 pass
 
+        self._save_partial_close_leg(pos, exit_price, reason, qty, pnl_pts, pnl_dollars, pnl_r)
+
         # Live mode: NT8 Strategy executes partial exits natively at TP price levels.
+
+    def _save_partial_close_leg(self, pos, exit_price, reason, qty, pnl_pts, pnl_dollars, pnl_r):
+        """Persist a TP partial-close leg to SQLite as a separate row."""
+        try:
+            from monitoring.logger import log_partial_close_leg
+            log_partial_close_leg(
+                self.db_path,
+                pos.signal_id,
+                reason,
+                exit_price,
+                datetime.now(pytz.utc).astimezone(EASTERN).strftime("%Y-%m-%d %H:%M:%S"),
+                pnl_pts,
+                pnl_dollars,
+                pnl_r,
+                qty,
+            )
+        except Exception as e:
+            log.warning("_save_partial_close_leg failed: %s", str(e))
 
     def _save_trade_close(self, pos, exit_price, exit_reason, pnl_pts, pnl_dollars, pnl_r):
         """Persist trade close to SQLite."""
