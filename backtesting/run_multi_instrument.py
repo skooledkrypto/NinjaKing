@@ -54,6 +54,9 @@ INSTRUMENT_SPECS = {
     "M6A": dict(point_value=10000.0, spread_px=0.0002, commission_rt=1.40),  # AUD 10k
     "M6B": dict(point_value=6250.0,  spread_px=0.0002, commission_rt=1.40),  # GBP 6.25k
     "MBT": dict(point_value=0.10,    spread_px=8.0,    commission_rt=2.50),  # 0.1 BTC, $1 move=$0.10
+    "ZN":  dict(point_value=1000.0,  spread_px=0.015625, commission_rt=1.40),  # 10Y note, $1 move=$1000
+    "MHG": dict(point_value=2500.0,  spread_px=0.0005, commission_rt=1.40),  # micro copper 2500 lb, $1=$2500
+    "ZS":  dict(point_value=50.0,    spread_px=0.25,   commission_rt=1.40),  # soybeans (cents), 1c=$50
 }
 
 # ATR-relative sweep rules (shared across instruments). Calibrated so the MNQ
