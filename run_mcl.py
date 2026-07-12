@@ -44,6 +44,7 @@ from execution.signal_writer import write_signal
 from execution.mffu_compliance import MFFUCompliance
 from backtesting.strategy_research import precompute_indicators
 from backtesting.run_multi_instrument import scan_sweep_atr, ROLL_BARS
+from monitoring.logger import init_db, log_trade_open, log_trade_close  # trade memory (journal)
 
 logging.basicConfig(level=logging.INFO,
                     format="%(asctime)s [%(levelname)s] %(message)s", datefmt="%H:%M:%S")
@@ -94,38 +95,116 @@ def _build_df():
     return df, "ok"
 
 
-def _cycle(compliance, mode, last_entry_ts):
-    """One scan cycle. Returns updated last_entry_ts (unchanged unless an entry is sent)."""
+def _read_mcl_state():
+    """Read shared/account/state_MCL.txt -> dict, or None. NT8's NinjaKingStrategy writes
+    this every ~30s: direction / contracts / current_price / unrealized_pnl."""
+    path = os.path.join(config.BASE_DIR, "shared", "account", "state_MCL.txt")
+    if not os.path.exists(path):
+        return None
+    try:
+        st = {}
+        with open(path, "r", encoding="utf-8-sig") as f:
+            for line in f:
+                if "=" in line:
+                    k, _, v = line.partition("=")
+                    st[k.strip()] = v.strip()
+        return st
+    except Exception:
+        return None
+
+
+def _reconcile_open_trade(open_trade):
+    """Watch the NT8-managed exit for a trade we opened, and JOURNAL the close when it flattens.
+
+    NT8 (not this runner) manages the 2R/stop/flat-close exit natively, then writes
+    direction=FLAT to state_MCL.txt. It zeroes current_price on flat, so each cycle we
+    capture the last live price while the position is still open and use that as the exit
+    proxy. Returns the (updated) open_trade while still open, or None once closed+journaled.
+
+    NOTE: exit_px here is reconciled from state_MCL.txt polling (10s granularity), not the
+    broker fill -- good enough for R-tracking. Verify against NT8's actual exit fill on the
+    first few live trades; if NT8 later reports a realized exit price/PnL, switch to that.
+    """
+    if not open_trade:
+        return None
+    st = _read_mcl_state()
+    if st is None:
+        return open_trade
+    direction = st.get("direction", "FLAT").upper()
+    try:
+        contracts = int(st.get("contracts", "0") or "0")
+    except ValueError:
+        contracts = 0
+
+    if direction != "FLAT" and contracts > 0:
+        # Still open -- keep the latest price as the exit proxy for when it flattens.
+        try:
+            open_trade["last_price"] = float(st.get("current_price", open_trade["last_price"]))
+        except (ValueError, TypeError):
+            pass
+        return open_trade
+
+    # Flattened -> the position closed. Compute outcome and journal it.
+    exit_px = open_trade.get("last_price", open_trade["entry"])
+    entry, stop, d = open_trade["entry"], open_trade["stop"], open_trade["direction"]
+    risk    = abs(entry - stop)
+    pnl_pts = (exit_px - entry) if d == "LONG" else (entry - exit_px)
+    pnl_r   = (pnl_pts / risk) if risk > 0 else 0.0
+    pnl_usd = pnl_pts * MCL_POINT_VAL * open_trade["contracts"]
+    if pnl_r >= (R_TARGET - 0.25):
+        reason = "TP_2R"
+    elif pnl_r <= -0.75:
+        reason = "STOP"
+    else:
+        reason = "FLAT_CLOSE_OR_MANUAL"
+    ts = datetime.now(pytz.utc).astimezone(EASTERN).strftime("%Y-%m-%d %H:%M:%S")
+    try:
+        log_trade_close(config.DB_PATH, open_trade["trade_id"], exit_px, ts,
+                        reason, pnl_pts, pnl_usd, pnl_r)
+        _tag("JOURNAL CLOSE: %s exit=%.2f %.2fR $%.0f [%s]" %
+             (open_trade["trade_id"], exit_px, pnl_r, pnl_usd, reason))
+    except Exception as e:
+        log.error("journal close failed: %s", str(e))
+    return None
+
+
+def _cycle(compliance, mode, last_entry_ts, open_trade):
+    """One scan cycle. Returns (last_entry_ts, open_trade). open_trade is set when a new
+    entry fills (so the caller can watch its exit), else unchanged."""
+    # If we already hold a position, do not stack another -- just keep watching its exit.
+    if open_trade:
+        return last_entry_ts, open_trade
+
     # HARD GATES (fail-safe: any block = no trade)
     if is_flat_close_time():
-        return last_entry_ts
+        return last_entry_ts, None
     kz = is_in_kill_zone()
     if not kz.get("in_zone"):
-        return last_entry_ts
+        return last_entry_ts, None
     if time.time() - last_entry_ts < SETUP_GAP_SECS:
-        return last_entry_ts
+        return last_entry_ts, None
     can_trade, msg, _ = compliance.check_all()
     if not can_trade:
         _tag("COMPLIANCE BLOCK: %s" % msg)
-        return last_entry_ts
+        return last_entry_ts, None
     if mode == "live":
         gt_ok, gt_msg = _ground_truth_ok()
         if config.REQUIRE_GROUND_TRUTH_BALANCE and not gt_ok:
             _tag("GROUND-TRUTH GATE (live): %s -- entry blocked" % gt_msg)
-            return last_entry_ts
+            return last_entry_ts, None
 
     df, why = _build_df()
     if df is None:
         _tag("no data: %s" % why)
-        return last_entry_ts
+        return last_entry_ts, None
 
     i = len(df) - 1
     atr = float(df["atr14"].iloc[i])
     if atr <= 0:
-        return last_entry_ts
+        return last_entry_ts, None
     sig = scan_sweep_atr(df, i)
     if not sig:
-        return last_entry_ts
+        return last_entry_ts, None
 
     # Build the trade from the validated signal -- 2R target, validated stop
     d = sig["direction"]                    # 'LONG' / 'SHORT'
@@ -133,7 +212,7 @@ def _cycle(compliance, mode, last_entry_ts):
     stop = float(sig["stop_px"])
     risk = abs(entry - stop)
     if risk <= 0:
-        return last_entry_ts
+        return last_entry_ts, None
     tp1 = entry + R_TARGET * risk if d == "LONG" else entry - R_TARGET * risk
 
     # Size: risk-based, hard-capped at MAX_CONTRACTS for validation
@@ -143,7 +222,7 @@ def _cycle(compliance, mode, last_entry_ts):
     if contracts < 1:
         _tag("size=0 (risk $%.0f/contract too large for %.1f%% of $%.0f)" %
              (risk * MCL_POINT_VAL, 100 * config.RISK_PCT, bal))
-        return last_entry_ts
+        return last_entry_ts, None
 
     _tag("MCL SWEEP %s | entry=%.2f stop=%.2f (risk %.2f=$%.0f) tp=%.2f 2R | %dx | mode=%s" %
          (d, entry, stop, risk, risk * MCL_POINT_VAL, tp1, contracts, mode))
@@ -154,10 +233,41 @@ def _cycle(compliance, mode, last_entry_ts):
                           atr_m5=atr)
     status = result.get("status")
     if status in ("FILLED", "PAPER"):
-        _tag("ENTRY %s: %s %dx MCL @ %.2f" % (status, d, contracts, result.get("fill_price", entry)))
-        return time.time()
+        fill_px = float(result.get("fill_price", entry))
+        _tag("ENTRY %s: %s %dx MCL @ %.2f" % (status, d, contracts, fill_px))
+        # --- JOURNAL the entry (memory): full setup context for later reflection ---
+        trade_id = result.get("signal_id") or ("MCL_%d" % int(time.time()))
+        ts = datetime.now(pytz.utc).astimezone(EASTERN).strftime("%Y-%m-%d %H:%M:%S")
+        try:
+            vwap_dist = float(df["dist_vwap_pts"].iloc[i]) if "dist_vwap_pts" in df.columns else None
+            log_trade_open(config.DB_PATH, {
+                "trade_id":      trade_id,
+                "signal_id":     result.get("signal_id"),
+                "instrument":    "MCL",
+                "direction":     d,
+                "quantity":      contracts,
+                "entry_price":   fill_px,
+                "entry_time":    ts,
+                "stop_loss":     stop,
+                "tp1": tp1, "tp2": tp1, "tp3": tp1,
+                "session":       kz.get("zone_name", "?"),
+                "pattern_type":  "SWEEP_ATR",
+                "vwap_distance": vwap_dist,
+                "market_regime": ("H4_BULL" if d == "LONG" else "H4_BEAR"),
+                "signal_source": "SWEEP_ATR_MCL",
+                "paper_trade":   1 if mode == "paper" else 0,
+                "prop_firm":     "TradeDay",
+                "ai_reasoning":  "ATR-sweep entry=%.2f stop=%.2f risk=%.2f(%.0f$) atr=%.3f 2R" %
+                                 (entry, stop, risk, risk * MCL_POINT_VAL, atr),
+            })
+        except Exception as e:
+            log.error("journal open failed: %s", str(e))
+        new_open = {"trade_id": trade_id, "direction": d, "entry": fill_px,
+                    "stop": stop, "tp": tp1, "contracts": contracts, "last_price": fill_px}
+        # paper mode never routes to NT8, so there is no state_MCL exit to watch -> don't track.
+        return time.time(), (None if paper else new_open)
     _tag("NOT FILLED (%s): %s" % (status, result.get("error", "")))
-    return last_entry_ts
+    return last_entry_ts, None
 
 
 def main():
@@ -171,15 +281,21 @@ def main():
         print("*** LIVE on the real eval. Only run this AFTER clean SIM fills. ***")
         print("*** Requires: MCL chart in NT8 with NinjaKingBridge + NinjaKingStrategy running,")
         print("    and NinjaKingMonitor writing account_balance.txt (ground-truth gate). ***")
-    print("Guardrails: %dx max, 2R exit, NO breakeven@1R, flat-by-close, kill-zone + compliance.\n"
+    print("Guardrails: %dx max, 2R exit, NO breakeven@1R, flat-by-close, kill-zone + compliance."
           % MAX_CONTRACTS)
+    print("Journal: every entry/exit -> %s (trades table).\n" % config.DB_PATH)
 
+    init_db(config.DB_PATH)   # ensure the trades journal (memory) exists
     compliance = MFFUCompliance(db_path=config.DB_PATH)
     last_entry_ts = 0.0
+    open_trade    = None      # dict while we hold a position; watched for the NT8 exit
     try:
         while True:
             try:
-                last_entry_ts = _cycle(compliance, mode, last_entry_ts)
+                # 1) journal the exit of any position we're holding
+                open_trade = _reconcile_open_trade(open_trade)
+                # 2) look for a new entry (skipped while a position is open)
+                last_entry_ts, open_trade = _cycle(compliance, mode, last_entry_ts, open_trade)
             except Exception as e:
                 log.error("cycle error: %s", str(e))
             time.sleep(SCAN_SECS)

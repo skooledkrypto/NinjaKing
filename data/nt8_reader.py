@@ -35,18 +35,23 @@ def _shared_dir():
 
 
 def _candle_paths(timeframe, instrument="MNQ"):
-    """Return candidate CSV paths in preference order (most preferred first)."""
+    """Return candidate CSV paths in preference order (most preferred first).
+
+    Per-instrument bridge files are named <inst>_<tf>.csv (mnq_m5.csv, mes_m5.csv,
+    mcl_m5.csv, ...). MNQ additionally falls back to the legacy bare m5/h1/h4.csv,
+    which the original MNQ-chart bridge still writes. Any new instrument (MCL, etc.)
+    just needs its chart's NinjaKingBridge exporting <inst>_<tf>.csv -- no code change.
+    """
     instrument = instrument.upper()
-    tf = timeframe.upper()
-    if instrument == "MES":
-        preferred = {"M5": "mes_m5.csv", "H1": "mes_h1.csv", "H4": "mes_h4.csv"}
-        candidates = [preferred.get(tf)]
+    tf_key = {"M5": "m5", "H1": "h1", "H4": "h4"}.get(timeframe.upper())
+    if not tf_key:
+        return []
+    if instrument == "MNQ":
+        candidates = ["mnq_%s.csv" % tf_key, "%s.csv" % tf_key]   # legacy bare-name fallback
     else:
-        preferred = {"M5": "mnq_m5.csv", "H1": "mnq_h1.csv", "H4": "mnq_h4.csv"}
-        legacy    = {"M5": "m5.csv",     "H1": "h1.csv",     "H4": "h4.csv"}
-        candidates = [preferred.get(tf), legacy.get(tf)]
+        candidates = ["%s_%s.csv" % (instrument.lower(), tf_key)]
     base = os.path.join(_shared_dir(), "candles")
-    return [os.path.join(base, f) for f in candidates if f]
+    return [os.path.join(base, f) for f in candidates]
 
 
 def _candle_path(timeframe, instrument="MNQ"):
