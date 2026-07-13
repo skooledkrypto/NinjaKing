@@ -30,24 +30,26 @@ INSTRUMENTS = {
         point_value=0.50,       # $0.50 per index point; 1 tick (1.0) = $0.50
         tick_size=1.0,
         stop_scale=2.0, r_target=3.0, max_contracts=1,
-        enabled=True, nt8_ready=False,     # validated; NEEDS NT8 chart (bridge + strategy)
-        note="WF t=+3.38, +$12.5/trade. Enable trading once chart is up (set nt8_ready=True).",
+        enabled=True, nt8_ready=True,      # verified 2026-07-13: bridge feeding, heartbeat ENABLED
+        note="WF t=+3.38, +$12.5/trade. LIVE-verified: mym_m5.csv fresh, state_MYM ok.",
     ),
     "MGC": dict(
         name="MGC", desc="Micro Gold (10 troy oz)",
         point_value=10.0,       # $10 per $1.00/oz move; 1 tick (0.10) = $1.00
         tick_size=0.10,
         stop_scale=2.0, r_target=3.0, max_contracts=1,
-        enabled=True, nt8_ready=False,
-        note="WF t=+2.55, 5/5 folds, +$31/trade (2.5x crude's edge). Needs .v.0 roll data. Set up NT8 chart.",
+        enabled=True, nt8_ready=True,      # verified 2026-07-13: bridge feeding, heartbeat ENABLED
+        note="WF t=+2.55, 5/5 folds, +$31/trade (2.5x crude's edge). LIVE-verified: mgc_m5.csv fresh.",
     ),
     "MHG": dict(
         name="MHG", desc="Micro Copper (2,500 lb)",
         point_value=2500.0,     # $2,500 per $1.00/lb move; 1 tick (0.0005) = $1.25
         tick_size=0.0005,
         stop_scale=2.0, r_target=3.0, max_contracts=1,
-        enabled=True, nt8_ready=False,
-        note="WF t=+3.19, +$19.5/trade. Set up NT8 chart.",
+        enabled=True, nt8_ready=False,     # BROKEN 2026-07-13: chart has NO DATA (no mhg_m5.csv,
+        # no state file) though the strategy loaded. NinjaTrader data-feed issue for MHG -- fix the
+        # data subscription / reload the copper contract, confirm bars show, THEN set nt8_ready=True.
+        note="WF t=+3.19, +$19.5/trade. HELD OFF: MHG chart feed is dead (no bars). Fix NT8 data first.",
     ),
     "SIL": dict(
         name="SIL", desc="Micro Silver (1,000 troy oz) -- BIG contract (~$280 risk/trade)",

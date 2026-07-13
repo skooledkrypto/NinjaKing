@@ -57,6 +57,7 @@ EASTERN = pytz.timezone("America/New_York")
 SCAN_SECS      = 10
 SETUP_GAP_SECS = 300      # min seconds between entries per instrument
 STATUS_SECS    = 60
+STOP_FLAG      = os.path.join(PROJECT_ROOT, "shared", "STOP.flag")   # `python stop_bot.py` creates this
 
 
 def _tag(msg):
@@ -307,9 +308,15 @@ def main():
     compliance = MFFUCompliance(db_path=config.DB_PATH)
     last_status = 0.0
     reflected_on = None
+    if os.path.exists(STOP_FLAG):
+        os.remove(STOP_FLAG)          # clear any stale stop signal from a prior run
     try:
         while True:
             try:
+                if os.path.exists(STOP_FLAG):
+                    os.remove(STOP_FLAG)
+                    _tag("STOP flag detected -- shutting down (NT8 keeps managing any open exits).")
+                    break
                 n_open = sum(1 for r in runners if r.open_trade)
                 for r in runners:
                     r.reconcile()

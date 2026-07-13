@@ -10,26 +10,26 @@ the overnight open -- so leaving it running tonight arms it for the Monday-morni
 ## A. COMMANDS
 
 ```bash
-# 1) LAUNCH the live bot (ONE launcher only -- never run run_mcl.py AND run_multi.py)
-python run_multi.py live        # LIVE on the eval
+# ===== START / STOP the whole book (ONE process runs ALL enabled instruments) =====
+python run_multi.py live        # START live on the eval (all enabled+ready instruments)
+python stop_bot.py              # STOP gracefully from any terminal (NT8 still manages open exits)
 python run_multi.py paper       # dry run, internal sim (no NT8 needed) -- safe test first
 python run_multi.py sim         # routes to NT8 SIM account
+# (never run run_mcl.py AND run_multi.py together -- double orders)
 
-# 2) VERIFY the ground-truth balance feed is live (must show fresh:True + eval balance)
-python -c "from execution.mffu_compliance import read_ground_truth_balance as r; print(r())"
+# ===== DIGEST: one-command health of the whole book =====
+python digest.py                # per-instrument bridge/data/position + balance + trades
 
-# 3) VERIFY each instrument's bridge is connected (True = its chart is feeding data)
+# ===== VERIFY before going live =====
+python -c "from execution.mffu_compliance import read_ground_truth_balance as r; print(r())"   # want fresh:True
 python -c "from data.nt8_reader import is_bridge_connected as c; print({i:c(instrument=i) for i in ['MCL','MYM','MGC','MHG']})"
 
-# 4) REFLECTION / learning (auto-runs at flat-close; run manually anytime)
-python mcl_reflect.py ALL           # portfolio reflection across all instruments
+# ===== REFLECTION / learning (auto-runs at flat-close; run manually anytime) =====
+python mcl_reflect.py ALL           # portfolio reflection + failure analysis
+python mcl_reflect.py ALL --llm     # + offline Claude failure diagnosis + hypotheses
 python mcl_reflect.py MGC           # one instrument
-python mcl_reflect.py ALL --llm     # + offline Claude narrative (failure diagnosis + hypotheses)
 
-# 5) MORNING digest for MCL (bridge health, data sanity, sessions, position, trades)
-python mcl_digest.py
-
-# 6) RESEARCH (offline, never touches live): re-run any screen on cached Databento data
+# ===== RESEARCH (offline, never touches live) =====
 python backtesting/run_cost_realism_screen.py
 python backtesting/edge_decay.py            # is the edge fading? (re-run on new data)
 ```
