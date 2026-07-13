@@ -51,9 +51,17 @@ def _client():
     return db.Historical(key)
 
 
+# Roll rule per root. Default 'c' (calendar/OI roll) works when the front month IS the
+# liquid one (energy, grains, indices, rates). METALS concentrate liquidity in specific
+# months, so their .c.0 maps to an illiquid series (sparse data) -- they need 'v' (volume
+# roll = follow the most-traded contract). Add any instrument here whose .c.0 came back sparse.
+_ROLL = {"GC": "v", "SI": "v", "HG": "v", "MGC": "v", "SIL": "v"}
+
+
 def _sym(root):
-    """Continuous front-month symbol for a root (CL -> CL.c.0)."""
-    return "%s.c.0" % root.upper()
+    """Continuous symbol for a root (CL -> CL.c.0, GC -> GC.v.0)."""
+    r = root.upper()
+    return "%s.%s.0" % (r, _ROLL.get(r, "c"))
 
 
 def _raw_cache(root):

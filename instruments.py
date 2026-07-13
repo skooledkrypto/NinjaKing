@@ -30,8 +30,33 @@ INSTRUMENTS = {
         point_value=0.50,       # $0.50 per index point; 1 tick (1.0) = $0.50
         tick_size=1.0,
         stop_scale=2.0, r_target=3.0, max_contracts=1,
-        enabled=False, nt8_ready=False,    # NEEDS NT8 chart set up (bridge + strategy)
-        note="WF t=+3.38, +0.33R under real costs w/ 2x/3R exit -- strongest micro. Enable once chart is up.",
+        enabled=True, nt8_ready=False,     # validated; NEEDS NT8 chart (bridge + strategy)
+        note="WF t=+3.38, +$12.5/trade. Enable trading once chart is up (set nt8_ready=True).",
+    ),
+    "MGC": dict(
+        name="MGC", desc="Micro Gold (10 troy oz)",
+        point_value=10.0,       # $10 per $1.00/oz move; 1 tick (0.10) = $1.00
+        tick_size=0.10,
+        stop_scale=2.0, r_target=3.0, max_contracts=1,
+        enabled=True, nt8_ready=False,
+        note="WF t=+2.55, 5/5 folds, +$31/trade (2.5x crude's edge). Needs .v.0 roll data. Set up NT8 chart.",
+    ),
+    "MHG": dict(
+        name="MHG", desc="Micro Copper (2,500 lb)",
+        point_value=2500.0,     # $2,500 per $1.00/lb move; 1 tick (0.0005) = $1.25
+        tick_size=0.0005,
+        stop_scale=2.0, r_target=3.0, max_contracts=1,
+        enabled=True, nt8_ready=False,
+        note="WF t=+3.19, +$19.5/trade. Set up NT8 chart.",
+    ),
+    "SIL": dict(
+        name="SIL", desc="Micro Silver (1,000 troy oz) -- BIG contract (~$280 risk/trade)",
+        point_value=1000.0,     # $1,000 per $1.00/oz move; 1 tick (0.005) = $5.00
+        tick_size=0.005,
+        stop_scale=2.0, r_target=3.0, max_contracts=1,
+        enabled=False, nt8_ready=False,    # validated but HIGH per-trade risk -- enable deliberately
+        note="WF t=+2.39, 5/5 folds, +$155/trade BUT ~$280 risk/trade (14% of $2k DD). "
+             "High reward + high risk -- enable deliberately and size carefully.",
     ),
 
     # --- ROBUST but NOT enabled (here for record; deliberate off) ---
