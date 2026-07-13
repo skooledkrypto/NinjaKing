@@ -229,17 +229,24 @@ class InstrumentRunner:
             ts = datetime.now(pytz.utc).astimezone(EASTERN).strftime("%Y-%m-%d %H:%M:%S")
             try:
                 kz = is_in_kill_zone()
+                # Full setup context so the reflection can explain WHY each trade was taken.
+                vwap_dist = float(df["dist_vwap_pts"].iloc[i]) if "dist_vwap_pts" in df.columns else None
+                h4 = "H4_BULL" if d == "LONG" else "H4_BEAR"
+                vwside = ("above_vwap" if (vwap_dist or 0) > 0 else "below_vwap")
+                why = ("SWEEP %s in %s: %s bias, %s (vwap_dist=%s), ATR=%.4f, 2x-stop/3R risk=%.4f($%.0f)"
+                       % (d, kz.get("zone_name", "?"), h4, vwside,
+                          ("%.4f" % vwap_dist if vwap_dist is not None else "?"), atr, risk, risk * self.pv))
                 log_trade_open(config.DB_PATH, {
                     "trade_id": trade_id, "signal_id": result.get("signal_id"),
                     "instrument": self.name, "direction": d, "quantity": contracts,
                     "entry_price": fill_px, "entry_time": ts, "stop_loss": stop,
                     "tp1": tp1, "tp2": tp1, "tp3": tp1,
                     "session": kz.get("zone_name", "?"), "pattern_type": "SWEEP_ATR",
-                    "market_regime": ("H4_BULL" if d == "LONG" else "H4_BEAR"),
+                    "vwap_distance": vwap_dist,
+                    "market_regime": h4,
                     "signal_source": "SWEEP_ATR_%s" % self.name,
                     "paper_trade": 1 if mode == "paper" else 0, "prop_firm": "TradeDay",
-                    "ai_reasoning": "2x-stop/3R sweep entry=%.4f stop=%.4f risk=%.4f($%.0f) atr=%.4f"
-                                    % (entry, stop, risk, risk * self.pv, atr),
+                    "ai_reasoning": why,
                 })
             except Exception as e:
                 log.error("%s journal open failed: %s", self.name, str(e))
@@ -260,14 +267,17 @@ class InstrumentRunner:
 
 
 def _spawn_reflection():
-    """Fire per-instrument reflection as detached subprocesses (offline learning)."""
-    for spec in enabled_instruments():
+    """Fire reflection as detached subprocesses (offline learning): one PORTFOLIO (ALL)
+    reflection across every instrument + one per enabled instrument. Fire-and-forget so
+    it can never block or crash the trade loop."""
+    scopes = ["ALL"] + [spec["name"] for spec in enabled_instruments()]
+    for scope in scopes:
         try:
-            subprocess.Popen([sys.executable, os.path.join(PROJECT_ROOT, "mcl_reflect.py"), spec["name"]],
+            subprocess.Popen([sys.executable, os.path.join(PROJECT_ROOT, "mcl_reflect.py"), scope],
                              cwd=PROJECT_ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except Exception as e:
-            log.error("reflection spawn (%s) failed: %s", spec["name"], str(e))
-    _tag("POST-SESSION REFLECTION spawned -> shared/reports/reflections/")
+            log.error("reflection spawn (%s) failed: %s", scope, str(e))
+    _tag("POST-SESSION REFLECTION spawned (ALL + per-instrument) -> shared/reports/reflections/")
 
 
 def main():

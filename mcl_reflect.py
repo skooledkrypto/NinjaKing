@@ -10,16 +10,21 @@ Philosophy (settled, evidence-based -- see memory adaptive-trader-pivot):
   appends durable one-line lessons to a forever-growing ledger. Connor reads it and
   decides what (if anything) to BACKTEST. Nothing here auto-tunes the bot.
 
-What it produces each run:
-  1. Console reflection (summary + session/direction/exit/regime/vwap/day breakdowns).
-  2. A dated markdown report -> shared/reports/reflections/reflect_<INSTR>_<date>.md
-  3. Appends confirmed observations to shared/reports/reflections/LESSONS_<INSTR>.md
-     (the accumulating memory -- "constantly and forever improving").
-  4. Optional (--llm, needs ANTHROPIC_API_KEY): a Claude narrative + <=3 hypotheses.
+Works per-instrument OR across the whole portfolio (ALL). run_multi spawns one ALL
+reflection + one per enabled instrument at each session close.
 
-Usage:  python mcl_reflect.py               # reflect on MCL closed trades
-        python mcl_reflect.py MNQ           # reflect on any instrument (history)
-        python mcl_reflect.py MCL --llm      # add the offline Claude narrative
+What it produces each run:
+  1. Console reflection (summary + by instrument/session/direction/exit/regime/vwap/day).
+  2. FAILURE ANALYSIS: winners vs losers -- which setups lose most, hold-time, and the
+     entry rationale of representative losers (why taken, then why it failed).
+  3. A dated markdown report -> shared/reports/reflections/reflect_<INSTR>_<date>.md
+  4. Appends confirmed observations to shared/reports/reflections/LESSONS_<INSTR>.md
+     (the accumulating memory -- "constantly and forever improving").
+  5. Optional (--llm, needs ANTHROPIC_API_KEY): a Claude narrative + <=3 hypotheses.
+
+Usage:  python mcl_reflect.py ALL            # portfolio reflection (all instruments)
+        python mcl_reflect.py MCL            # one instrument
+        python mcl_reflect.py MGC --llm      # one instrument + offline Claude narrative
 
 ASCII only, os.path, heavy comments (Connor is learning).
 """
@@ -132,12 +137,13 @@ def _observations(trades, summ, by_dir, by_exit, by_sess, by_vwap):
         elif b["n"] < MIN_N_OBSERVE:
             watches.append("[low n] " + line)
 
-    # Exit mix: are we getting stopped more than the 2R target lands?
-    stops = by_exit.get("STOP", {}).get("n", 0)
-    tps   = by_exit.get("TP_2R", {}).get("n", 0)
-    flats = by_exit.get("FLAT_CLOSE_OR_MANUAL", {}).get("n", 0)
+    # Exit mix: are we getting stopped more than the target lands? (TP label is dynamic:
+    # TP_3R now, was TP_2R -- match any TP*/STOP* key so this survives exit changes.)
+    tps   = sum(v.get("n", 0) for k, v in by_exit.items() if str(k).upper().startswith("TP"))
+    stops = sum(v.get("n", 0) for k, v in by_exit.items() if str(k).upper().startswith("STOP"))
+    flats = sum(v.get("n", 0) for k, v in by_exit.items() if "FLAT" in str(k).upper())
     if n >= MIN_N_OBSERVE:
-        lessons.append("Exit mix: %d TP_2R / %d STOP / %d FLAT-or-manual. TP:STOP = %s."
+        lessons.append("Exit mix: %d TP / %d STOP / %d FLAT-or-manual. TP:STOP = %s."
                        % (tps, stops, flats, ("%.2f" % (tps / stops)) if stops else "inf"))
 
     # Session skew
@@ -165,6 +171,68 @@ def _observations(trades, summ, by_dir, by_exit, by_sess, by_vwap):
 
 
 # ---------------------------------------------------------------------------
+# FAILURE ANALYSIS (why did losing trades fail?)
+# ---------------------------------------------------------------------------
+def _hold_minutes(t):
+    try:
+        e = datetime.strptime((t.get("entry_time") or "")[:19], "%Y-%m-%d %H:%M:%S")
+        x = datetime.strptime((t.get("exit_time") or "")[:19], "%Y-%m-%d %H:%M:%S")
+        return max(0.0, (x - e).total_seconds() / 60.0)
+    except Exception:
+        return None
+
+
+def _failure_analysis(trades):
+    """Compare losers vs winners across every dimension to find what fails, plus the
+    entry rationale of representative losers. Returns (printable_lines, json_payload)."""
+    winners = [t for t in trades if _trade_pnl(t) > 0]
+    losers  = [t for t in trades if _trade_pnl(t) < 0]
+    lines, payload = [], {"n_winners": len(winners), "n_losers": len(losers)}
+    if not losers:
+        return ["No losing trades yet -- nothing to diagnose."], payload
+
+    dims = {
+        "instrument": lambda t: (t.get("instrument") or "?").upper(),
+        "direction":  lambda t: (t.get("direction") or "?").upper(),
+        "session":    lambda t: t.get("session") or "?",
+        "vwap_side":  _vwap_key,
+        "regime":     lambda t: t.get("market_regime") or "?",
+        "exit":       lambda t: t.get("exit_reason") or "?",
+    }
+    for dim, fn in dims.items():
+        counts = {}
+        for t in winners:
+            counts.setdefault(fn(t), [0, 0])[0] += 1   # [wins, losses]
+        for t in losers:
+            counts.setdefault(fn(t), [0, 0])[1] += 1
+        rows = [(k, w, l, 100.0 * l / (w + l)) for k, (w, l) in counts.items() if (w + l) >= MIN_N_OBSERVE]
+        rows.sort(key=lambda r: -r[3])
+        if rows:
+            worst = rows[0]
+            lines.append("by %-10s worst: %s lost %d/%d (%.0f%%)"
+                         % (dim, worst[0], worst[2], worst[1] + worst[2], worst[3]))
+            payload["loss_rate_by_%s" % dim] = {r[0]: round(r[3], 1) for r in rows}
+
+    lh = [h for h in (_hold_minutes(t) for t in losers) if h is not None]
+    wh = [h for h in (_hold_minutes(t) for t in winners) if h is not None]
+    if lh and wh:
+        aw, al = sum(wh) / len(wh), sum(lh) / len(lh)
+        lines.append("avg hold: winners %.0fm vs losers %.0fm" % (aw, al))
+        payload["avg_hold_min_winner"], payload["avg_hold_min_loser"] = round(aw, 1), round(al, 1)
+
+    samples = []
+    for t in losers[:6]:
+        samples.append("%s %s %s @%.4f -> %s %.2fR | why-taken: %s"
+                       % ((t.get("instrument") or "?"), (t.get("direction") or "?"),
+                          (t.get("session") or "?"), float(t.get("entry_price") or 0),
+                          (t.get("exit_reason") or "?"), _pnl_r(t), (t.get("ai_reasoning") or "")[:70]))
+    payload["sample_loser_rationales"] = samples
+    lines.append("sample losers (why-taken vs outcome):")
+    lines.extend("   - " + s for s in samples)
+    return lines, payload
+
+
+# ---------------------------------------------------------------------------
 # OPTIONAL: Claude narrative (offline, human-in-loop; never touches the trigger)
 # ---------------------------------------------------------------------------
 def _llm_reflection(payload):
@@ -177,21 +245,22 @@ def _llm_reflection(payload):
         import anthropic
         client = anthropic.Anthropic(api_key=key)
         system = (
-            "You are a trading-journal analyst for a SINGLE validated, DETERMINISTIC "
-            "futures edge (an ATR-relative liquidity-sweep on MCL crude). Ground rules: "
-            "(1) The live trigger is fixed and evidence-validated; do NOT propose live "
-            "auto-tuning or AI-on-the-trigger -- that was tested and rejected. "
-            "(2) Win rate is a vanity metric here; weigh expectancy, sizing/drawdown, and "
-            "sample size. (3) Every suggestion must be framed as a hypothesis to TEST IN "
-            "BACKTEST, with the specific filter/change and how to falsify it. Be concise "
-            "and honest about small samples."
+            "You are a trading-journal analyst for a validated, DETERMINISTIC multi-instrument "
+            "futures edge (ATR liquidity-sweep, wider-stop/3R exit, on crude/gold/copper/Dow "
+            "micros). Ground rules: (1) The live trigger is fixed and evidence-validated; do NOT "
+            "propose live auto-tuning or AI-on-the-trigger -- that was tested and rejected. "
+            "(2) Win rate is a vanity metric here (~40% by design); weigh expectancy, sizing/"
+            "drawdown, and SAMPLE SIZE. (3) Every suggestion is a hypothesis to TEST IN BACKTEST "
+            "with a specific filter and how to falsify it. Be concise and honest about small samples."
         )
         user = (
-            "Here are aggregated journal stats (JSON). Write: (a) a 3-4 sentence honest "
-            "reflection on what the data does and does NOT support given the sample size, "
-            "then (b) up to THREE backtestable hypotheses, each one line: "
+            "Aggregated journal stats + a FAILURE ANALYSIS (winners vs losers) are below (JSON). "
+            "Write: (a) 2-3 sentences on what the data does and does NOT support given sample size; "
+            "(b) a FAILURE DIAGNOSIS -- what do the losing trades have in common (instrument, "
+            "direction, session, vwap side, regime, hold time), and is any of it signal vs noise; "
+            "(c) up to THREE backtestable hypotheses, each one line: "
             "'HYPOTHESIS: <change> | EXPECT: <effect> | TEST: <how>'. "
-            "If the sample is too small to conclude anything, say so plainly.\n\n"
+            "If the sample is too small to conclude, say so plainly.\n\n"
             + json.dumps(payload, indent=2, default=str)
         )
         resp = client.messages.create(
@@ -253,7 +322,10 @@ def main():
     instr = next((a.upper() for a in args if not a.startswith("--")), "MCL")
 
     all_closed = get_all_closed_trades(config.DB_PATH)
-    trades = [t for t in all_closed if (t.get("instrument") or "").upper() == instr]
+    if instr == "ALL":
+        trades = all_closed                       # portfolio: every instrument
+    else:
+        trades = [t for t in all_closed if (t.get("instrument") or "").upper() == instr]
 
     hdr = "=" * 68
     print(hdr)
@@ -287,6 +359,8 @@ def main():
     print("    avg win/loss  : +%.2fR / %.2fR   max consec losses: %d"
           % (summ["avg_win_r"], summ["avg_loss_r"], summ["max_consecutive_losses"]))
     print()
+    if instr == "ALL":
+        _print_bucket("BY INSTRUMENT", _bucket(trades, lambda t: (t.get("instrument") or "?").upper()))
     _print_bucket("BY DIRECTION", by_dir)
     _print_bucket("BY EXIT REASON", by_exit)
     _print_bucket("BY SESSION", {k: {"n": v["trades"], "wr": v["win_rate"],
@@ -297,6 +371,13 @@ def main():
     _print_bucket("BY H4 REGIME", {k: {"n": v["trades"], "wr": v["win_rate"],
                                         "total_r": 0.0, "total_usd": 0.0}
                                    for k, v in by_reg.items()})
+
+    # --- failure analysis: why do losing trades fail? ---
+    fail_lines, fail_payload = _failure_analysis(trades)
+    print("\n  FAILURE ANALYSIS  (winners %d vs losers %d -- what loses, and why-taken):"
+          % (fail_payload["n_winners"], fail_payload["n_losers"]))
+    for fl in fail_lines:
+        print("    %s" % fl)
 
     lessons, watches = _observations(trades, summ, by_dir, by_exit, by_sess, by_vwap)
     print("\n  OBSERVATIONS  (confirmed, N>=%d -- test in backtest before trusting):" % MIN_N_OBSERVE)
@@ -311,16 +392,17 @@ def main():
     narrative = None
     if use_llm:
         print("\n  CLAUDE REFLECTION:")
-        payload = {"instrument": instr, "summary": summ, "by_direction": by_dir,
+        payload = {"scope": instr, "summary": summ, "by_direction": by_dir,
                    "by_exit": by_exit, "by_session": by_sess, "by_vwap": by_vwap,
-                   "by_day": by_day, "by_regime": by_reg}
+                   "by_day": by_day, "by_regime": by_reg, "failure_analysis": fail_payload}
         narrative = _llm_reflection(payload)
         print("    " + narrative.replace("\n", "\n    "))
 
     # --- persist report + ledger ---
     lines = ["# %s reflection %s\n" % (instr, _now_et().strftime("%Y-%m-%d"))]
     lines.append("## Summary\n```\n%s\n```\n" % json.dumps(summ, indent=2))
-    lines.append("## Observations (confirmed)\n" + "".join("- %s\n" % l for l in lessons))
+    lines.append("## Failure analysis (winners vs losers)\n" + "".join("- %s\n" % f for f in fail_lines))
+    lines.append("\n## Observations (confirmed)\n" + "".join("- %s\n" % l for l in lessons))
     if watches:
         lines.append("\n## Watch (low sample)\n" + "".join("- %s\n" % w for w in watches))
     if narrative:
