@@ -44,6 +44,7 @@ from execution.signal_writer import write_signal
 from execution.mffu_compliance import MFFUCompliance
 from backtesting.strategy_research import precompute_indicators
 from backtesting.run_multi_instrument import scan_sweep_atr, ROLL_BARS
+from backtesting.backtest_engine import _resample_nt8
 from monitoring.logger import init_db, log_trade_open, log_trade_close  # trade memory (journal)
 
 logging.basicConfig(level=logging.INFO,
@@ -58,6 +59,7 @@ R_TARGET      = 2.0       # validated exit: 2R (NOT 1.5R; NOT breakeven@1R)
 MAX_CONTRACTS = 1         # VALIDATION CAP -- raise only after clean SIM + live fills accrue
 SCAN_SECS     = 10        # seconds between scans
 SETUP_GAP_SECS = 300      # min seconds between entries (mirrors the 12-bar backtest gap)
+STATUS_SECS    = 60       # seconds between clean one-line status heartbeats to console
 
 
 def _tag(msg):
@@ -80,16 +82,43 @@ def _ground_truth_ok():
         return False, str(e)
 
 
+def _median_bar_minutes(df):
+    """Median spacing between bars, in minutes. Used to detect an M1-vs-M5 feed."""
+    if df is None or len(df) < 3:
+        return None
+    try:
+        return float(df["time"].diff().dt.total_seconds().div(60).median())
+    except Exception:
+        return None
+
+
 def _build_df():
-    """Fetch live MCL candles and attach the indicators + rolling levels scan_sweep_atr needs."""
+    """Fetch live MCL candles and attach the indicators + rolling levels scan_sweep_atr needs.
+
+    CRITICAL (2026-07-13): the NT8 MCL chart running NinjaKingBridge exports its bars
+    into mcl_m5.csv at the chart's OWN period. If that chart is on a 1-minute period,
+    the file holds 1-minute bars, and the validated M5 sweep edge (ATR14-M5, ROLL_BARS
+    = 72 M5 bars = 6h, displacement/stop-cap all in M5 units) silently runs on M1 data
+    -> wrong scale -> no signals. So we ALWAYS resample the raw feed to true 5-minute
+    bars here, exactly like the backtest does (_resample_nt8 -> '5min'). This makes live
+    match the walk-forward-validated backtest regardless of the chart's bar period.
+    """
     if not is_bridge_connected(instrument=INSTR):
         return None, "NT8 bridge not connected for MCL"
-    df_m5 = get_candles("M5", 300, instrument=INSTR)
-    df_h1 = get_candles("H1", 100, instrument=INSTR)
-    df_h4 = get_candles("H4", 200, instrument=INSTR)
-    if df_m5 is None or df_m5.empty:
+    # Pull a wide window of raw bars; if the feed is 1-minute we need ~5x as many to
+    # end up with enough 5-minute bars (ROLL_BARS=72 -> need >= ~72 M5 bars = 6h).
+    df_raw = get_candles("M5", 3000, instrument=INSTR)
+    df_h1  = get_candles("H1", 100,  instrument=INSTR)
+    df_h4  = get_candles("H4", 200,  instrument=INSTR)
+    if df_raw is None or df_raw.empty:
         return None, "no MCL M5 data from bridge"
-    df = precompute_indicators(df_m5, df_h1, df_h4)
+
+    # Resample raw feed -> true M5 (no-op if it is already 5-minute bars).
+    df_m5 = _resample_nt8(df_raw, "5min")
+    if df_m5 is None or df_m5.empty:
+        return None, "MCL feed resampled to empty"
+
+    df = precompute_indicators(df_m5, df_h1, df_h4, verbose=False)
     df["roll_hi"] = df["high"].shift(1).rolling(ROLL_BARS, min_periods=ROLL_BARS // 2).max()
     df["roll_lo"] = df["low"].shift(1).rolling(ROLL_BARS, min_periods=ROLL_BARS // 2).min()
     return df, "ok"
@@ -270,6 +299,43 @@ def _cycle(compliance, mode, last_entry_ts, open_trade):
     return last_entry_ts, None
 
 
+def _trades_today():
+    """Cheap count of MCL trades journaled today (for the status line). 0 on any error."""
+    try:
+        import sqlite3
+        today = datetime.now(pytz.utc).astimezone(EASTERN).strftime("%Y-%m-%d")
+        con = sqlite3.connect(config.DB_PATH)
+        n = con.execute("SELECT COUNT(*) FROM trades WHERE instrument='MCL' "
+                        "AND entry_time >= ?", (today,)).fetchone()[0]
+        con.close()
+        return int(n or 0)
+    except Exception:
+        return 0
+
+
+def _status_line(mode, last_entry_ts, open_trade):
+    """Return ONE clean status line summarizing the bot's live state -- printed once a
+    minute so the console is readable (replaces the per-cycle indicator spam)."""
+    kz = is_in_kill_zone()
+    st = _read_mcl_state() or {}
+    px = st.get("current_price", "?")
+    bridge = "up" if is_bridge_connected(instrument=INSTR) else "DOWN"
+    if open_trade:
+        pos = "%s %dx @%.2f" % (open_trade["direction"], open_trade["contracts"], open_trade["entry"])
+    else:
+        pos = "FLAT"
+    if kz.get("in_zone"):
+        zone = "%s(scanning)" % kz.get("zone_name", "?")
+    else:
+        zone = "idle(next kz in %dm)" % kz.get("minutes_until_next", 0)
+    if last_entry_ts > 0:
+        last = "%.0fm ago" % ((time.time() - last_entry_ts) / 60.0)
+    else:
+        last = "none"
+    return ("MCL %s | px %s | bridge %s | %s | %d trades today | last entry %s | mode %s"
+            % (pos, px, bridge, zone, _trades_today(), last, mode))
+
+
 def main():
     mode = (sys.argv[1].lower() if len(sys.argv) > 1 else "paper")
     if mode not in ("paper", "sim", "live"):
@@ -289,6 +355,7 @@ def main():
     compliance = MFFUCompliance(db_path=config.DB_PATH)
     last_entry_ts = 0.0
     open_trade    = None      # dict while we hold a position; watched for the NT8 exit
+    last_status   = 0.0       # throttle for the one-line status heartbeat
     try:
         while True:
             try:
@@ -296,6 +363,10 @@ def main():
                 open_trade = _reconcile_open_trade(open_trade)
                 # 2) look for a new entry (skipped while a position is open)
                 last_entry_ts, open_trade = _cycle(compliance, mode, last_entry_ts, open_trade)
+                # 3) clean once-a-minute status heartbeat (real events still print immediately)
+                if time.time() - last_status >= STATUS_SECS:
+                    _tag(_status_line(mode, last_entry_ts, open_trade))
+                    last_status = time.time()
             except Exception as e:
                 log.error("cycle error: %s", str(e))
             time.sleep(SCAN_SECS)

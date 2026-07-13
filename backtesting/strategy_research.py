@@ -107,10 +107,14 @@ def load_data(force_reload=False):
     return data
 
 
-def precompute_indicators(df_m5, df_h1, df_h4):
+def precompute_indicators(df_m5, df_h1, df_h4, verbose=True):
     """
     Add columns to df_m5 the scanners need every bar.
     All computed ONCE (not per-bar), then accessed by integer index.
+
+    verbose=True prints the "Precomputing.../Indicators ready" banner (fine for a
+    one-shot backtest). Live runners scan every few seconds -- pass verbose=False
+    so the console isn't flooded with the same banner on every cycle.
 
     Adds to M5:
       ema20, ema50, ema200, atr14, rsi14, vwap_session, session_high, session_low,
@@ -120,7 +124,8 @@ def precompute_indicators(df_m5, df_h1, df_h4):
       h4_ema_stack_bull, h4_ema_stack_bear, h4_rsi_bull,
       ema20_slope_pts_per_bar
     """
-    print("  Precomputing indicators on %d M5 bars..." % len(df_m5))
+    if verbose:
+        print("  Precomputing indicators on %d M5 bars..." % len(df_m5))
     df = df_m5.copy().reset_index(drop=True)
     df["time"] = pd.to_datetime(df["time"])
 
@@ -233,12 +238,13 @@ def precompute_indicators(df_m5, df_h1, df_h4):
     df["tf_h4_bearish"] = df["h4_ema_stack_bear"] & (~df["h4_rsi_bull"])
     df["tf_h4_neutral"] = ~(df["tf_h4_bullish"] | df["tf_h4_bearish"])
 
-    print("  Indicators ready. Sample row:")
-    if len(df) > 0:
-        # Sample a representative row; live frames have only a few hundred bars,
-        # backtests have thousands -- pick the last so both work.
-        print("   ", df.iloc[-1][["time", "close", "ema20", "atr14", "rsi14",
-                                   "vwap_session", "tf_h4_bullish", "tf_h4_bearish"]].to_dict())
+    if verbose:
+        print("  Indicators ready. Sample row:")
+        if len(df) > 0:
+            # Sample a representative row; live frames have only a few hundred bars,
+            # backtests have thousands -- pick the last so both work.
+            print("   ", df.iloc[-1][["time", "close", "ema20", "atr14", "rsi14",
+                                       "vwap_session", "tf_h4_bullish", "tf_h4_bearish"]].to_dict())
     return df
 
 
