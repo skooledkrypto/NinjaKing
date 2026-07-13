@@ -29,6 +29,7 @@ import os
 import sys
 import time
 import logging
+import subprocess
 from datetime import datetime
 
 import numpy as np
@@ -299,6 +300,21 @@ def _cycle(compliance, mode, last_entry_ts, open_trade):
     return last_entry_ts, None
 
 
+def _spawn_reflection():
+    """Fire the post-session reflection as a DETACHED subprocess. Fire-and-forget so
+    it can never block or crash the trading loop -- reflection is offline analysis of
+    the journal, not part of the trade path. Deterministic (no --llm) so it needs no
+    API key; Connor can run 'python mcl_reflect.py MCL --llm' by hand for a narrative."""
+    try:
+        script = os.path.join(PROJECT_ROOT, "mcl_reflect.py")
+        subprocess.Popen([sys.executable, script, INSTR],
+                         cwd=PROJECT_ROOT,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        _tag("POST-SESSION REFLECTION spawned -> shared/reports/reflections/")
+    except Exception as e:
+        log.error("reflection spawn failed (non-fatal): %s", str(e))
+
+
 def _trades_today():
     """Cheap count of MCL trades journaled today (for the status line). 0 on any error."""
     try:
@@ -356,6 +372,7 @@ def main():
     last_entry_ts = 0.0
     open_trade    = None      # dict while we hold a position; watched for the NT8 exit
     last_status   = 0.0       # throttle for the one-line status heartbeat
+    reflected_on  = None      # ET date we already ran post-session reflection for
     try:
         while True:
             try:
@@ -367,6 +384,11 @@ def main():
                 if time.time() - last_status >= STATUS_SECS:
                     _tag(_status_line(mode, last_entry_ts, open_trade))
                     last_status = time.time()
+                # 4) once per day at flat-close, reflect on the session's journal (learning loop)
+                today_et = datetime.now(pytz.utc).astimezone(EASTERN).strftime("%Y-%m-%d")
+                if is_flat_close_time() and reflected_on != today_et and not open_trade:
+                    _spawn_reflection()
+                    reflected_on = today_et
             except Exception as e:
                 log.error("cycle error: %s", str(e))
             time.sleep(SCAN_SECS)
