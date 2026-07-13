@@ -341,6 +341,12 @@ CANDLE_LOOKBACK_H4  = 200   # H4 bars (~7 weeks of context for reliable BOS dete
 # --------------------------------------------------------------
 ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "")
 
+# Databento (historical futures data for research). Free-tier $125 credit -- the
+# databento_futures adapter cost-estimates EVERY pull and refuses to exceed the
+# configured budget. Key lives in .env (gitignored), never hardcode here.
+DATABENTO_API_KEY   = os.getenv("DATABENTO_API_KEY", "")
+DATABENTO_BUDGET_USD = 100.0   # hard research cap (leaves a $25 buffer under the $125 credit)
+
 # Tradovate credentials -- MFFU evaluation account is on Tradovate demo environment
 TRADOVATE_USERNAME   = os.getenv("TRADOVATE_USERNAME", "")
 TRADOVATE_PASSWORD   = os.getenv("TRADOVATE_PASSWORD", "")

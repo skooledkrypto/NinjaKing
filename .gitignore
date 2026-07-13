@@ -3,6 +3,9 @@
 # Environment and secrets -- NEVER COMMIT
 .env
 
+# Research data caches (Databento/Alpaca pulls) + spend ledger -- do not commit data
+backtesting/.cache/
+
 # Database and logs
 logs\
 *.db
