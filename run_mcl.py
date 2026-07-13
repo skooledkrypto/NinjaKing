@@ -56,7 +56,13 @@ EASTERN = pytz.timezone("America/New_York")
 # --- MCL-specific constants (crude) ---
 INSTR         = "MCL"
 MCL_POINT_VAL = 100.0     # USD per 1.00 price move (100 bbl)
-R_TARGET      = 2.0       # validated exit: 2R (NOT 1.5R; NOT breakeven@1R)
+# EXIT (updated 2026-07-13): the old tight-stop 2R exit is COST-DEAD under realistic
+# transaction costs (fixed ~$3.40 toll swamps the tiny edge -> WF t=-0.07). Widening the
+# stop and taking profit at 3R makes the toll a small fraction of R and lets winners run:
+# MCL 2x-stop/3R = WF t=+1.96, 5/5 folds, +$13/trade under REAL costs (run_exit_validation).
+# Risk-based sizing keeps $ risk ~constant as the stop widens.
+STOP_SCALE    = 2.0       # widen the strategy's base stop to 2x (cost-robustness)
+R_TARGET      = 3.0       # take profit at 3R (was 2R) -- validated bigger-target exit
 MAX_CONTRACTS = 1         # VALIDATION CAP -- raise only after clean SIM + live fills accrue
 SCAN_SECS     = 10        # seconds between scans
 SETUP_GAP_SECS = 300      # min seconds between entries (mirrors the 12-bar backtest gap)
@@ -182,7 +188,7 @@ def _reconcile_open_trade(open_trade):
     pnl_r   = (pnl_pts / risk) if risk > 0 else 0.0
     pnl_usd = pnl_pts * MCL_POINT_VAL * open_trade["contracts"]
     if pnl_r >= (R_TARGET - 0.25):
-        reason = "TP_2R"
+        reason = "TP_%gR" % R_TARGET
     elif pnl_r <= -0.75:
         reason = "STOP"
     else:
@@ -236,13 +242,17 @@ def _cycle(compliance, mode, last_entry_ts, open_trade):
     if not sig:
         return last_entry_ts, None
 
-    # Build the trade from the validated signal -- 2R target, validated stop
+    # Build the trade from the validated signal. WIDER STOP (STOP_SCALE) + 3R target:
+    # the strategy's own stop is scaled out so the fixed transaction toll is a small
+    # fraction of R (see EXIT note above). Take profit at R_TARGET x the widened risk.
     d = sig["direction"]                    # 'LONG' / 'SHORT'
     entry = float(sig["entry_px"])
-    stop = float(sig["stop_px"])
-    risk = abs(entry - stop)
-    if risk <= 0:
+    base_stop = float(sig["stop_px"])
+    base_risk = abs(entry - base_stop)
+    if base_risk <= 0:
         return last_entry_ts, None
+    risk = base_risk * STOP_SCALE           # widened risk
+    stop = entry - risk if d == "LONG" else entry + risk
     tp1 = entry + R_TARGET * risk if d == "LONG" else entry - R_TARGET * risk
 
     # Size: risk-based, hard-capped at MAX_CONTRACTS for validation
