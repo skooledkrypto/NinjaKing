@@ -67,8 +67,9 @@ INSTRUMENTS = {
         tick_size=5.0,
         stop_scale=2.0, r_target=3.0, max_contracts=1,
         enabled=True, nt8_ready=False,
-        note="WF t=+2.40, +$20/trade, ~$42 risk/trade. Revives with new exit (was reject on old). "
-             "CONFIRM TradeDay allows crypto futures on the eval BEFORE setting up the chart.",
+        note="WF t=+2.40, +$20/trade, ~$42 risk/trade. Revives with new exit. TradeDay ALLOWS crypto, "
+             "BUT NT8 has NO MBT DATA FEED (2026-07-13, same as MHG) -- can't chart/execute. BLOCKED until "
+             "CME crypto market data is enabled on the NT8 data connection. Edge is ready; data is not.",
     ),
 
     # --- ROBUST in BACKTEST but FLAGGED / NOT enabled (deliberate off) ---
