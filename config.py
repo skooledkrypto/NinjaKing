@@ -212,7 +212,11 @@ PRE_NY_SESSION_ENABLED     = True
 PRE_NY_SIZE_MULTIPLIER     = 1.0  # Full size -- validated 75.1% WR
 PRE_NY_THRESHOLD           = 92   # Stricter threshold for pre-market
 
-AFTERNOON_SESSION_ENABLED  = False  # disabled -- weakest session (72.7% WR), re-enable after eval passed
+AFTERNOON_SESSION_ENABLED  = True   # MCL 2026-07-13: afternoon is the STRONGEST session for the
+# validated MCL sweep (n=67, WR 55.2%, PF 1.70, avgR +0.30, $+2609 -- run_mcl_session_test.py);
+# nearly doubles total profit vs no-afternoon and holds OOS. (The old False was an MNQ-era call;
+# we run MCL-only now.) CAVEAT: the 14:00 ET FOMC print falls in this window ~8x/yr -- run_mcl has
+# no event gate yet, so the 1-contract cap is the only FOMC protection. Add an FOMC-day skip later.
 AFTERNOON_SIZE_MULTIPLIER  = 0.8  # 80% of normal size
 
 # ORB (Opening Range Breakout)
