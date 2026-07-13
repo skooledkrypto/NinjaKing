@@ -61,6 +61,34 @@ INSTRUMENTS = {
              "High reward + high risk -- enable deliberately and size carefully.",
     ),
 
+    "MBT": dict(
+        name="MBT", desc="Micro Bitcoin (0.1 BTC)",
+        point_value=0.10,       # $0.10 per $1.00 BTC move; 1 tick (5.0) = $0.50
+        tick_size=5.0,
+        stop_scale=2.0, r_target=3.0, max_contracts=1,
+        enabled=True, nt8_ready=False,
+        note="WF t=+2.40, +$20/trade, ~$42 risk/trade. Revives with new exit (was reject on old). "
+             "CONFIRM TradeDay allows crypto futures on the eval BEFORE setting up the chart.",
+    ),
+
+    # --- ROBUST in BACKTEST but FLAGGED / NOT enabled (deliberate off) ---
+    "MES": dict(
+        name="MES", desc="Micro E-mini S&P ($5 x index)",
+        point_value=5.0, tick_size=0.25,
+        stop_scale=2.0, r_target=3.0, max_contracts=1,
+        enabled=False, nt8_ready=False,
+        note="Backtest-robust w/ new exit (WF t=+2.04, +$18.7/tr) BUT the sweep FAILED prior REAL "
+             "live tests on MES/MNQ. Re-test with real-fill measurement before trusting -- do NOT blind-enable.",
+    ),
+    "MNQ": dict(
+        name="MNQ", desc="Micro E-mini Nasdaq ($2 x index)",
+        point_value=2.0, tick_size=0.25,
+        stop_scale=2.0, r_target=3.0, max_contracts=1,
+        enabled=False, nt8_ready=False,
+        note="Backtest-robust w/ new exit (WF t=+2.54, +$28.8/tr, 13.7/mo) BUT failed prior REAL live "
+             "tests. Most HFT-saturated market -- backtest edge most likely to evaporate on real fills. Re-test first.",
+    ),
+
     # --- ROBUST but NOT enabled (here for record; deliberate off) ---
     "HO": dict(
         name="HO", desc="Heating oil FULL (42,000 gal) -- NO micro exists",
