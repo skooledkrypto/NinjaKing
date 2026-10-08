@@ -1,0 +1,213 @@
+====================================================================
+  MCL REFLECTION  --  2026-07-21 16:30:06 ET
+  (reads the journal; NEVER changes the live trigger)
+====================================================================
+
+  SUMMARY  (2 closed trades)
+    win rate      : 50.0% (1W / 1L / 0BE)
+    profit factor : 0.77
+    total         : -0.22R   $-21.80
+    expectancy    : -0.110R / $-10.90 per trade
+    avg win/loss  : +0.80R / -1.02R   max consec losses: 1
+
+  BY DIRECTION
+    LONG           n=2   wr=50.0  totalR=-0.22   $-21.8    
+  BY EXIT REASON
+    FLAT_CLOSE_OR_MANUAL n=1   wr=100.0 totalR=0.8     $71.6     
+    STOP           n=1   wr=0.0   totalR=-1.02   $-93.4    
+  BY SESSION
+    NY_OPEN        n=2   wr=50.0  totalR=-0.22   $-21.8    
+  BY VWAP SIDE
+    below_vwap     n=2   wr=50.0  totalR=-0.22   $-21.8    
+  BY DAY OF WEEK
+    Tue            n=2   wr=50.0  totalR=-0.22   $-21.8    
+  BY H4 REGIME
+    H4_BULL        n=2   wr=50.0  totalR=0.0     $0.0      
+
+  FAILURE ANALYSIS  (winners 1 vs losers 1 -- what loses, and why-taken):
+    avg hold: winners 169m vs losers 24m
+    sample losers (why-taken vs outcome):
+       - MCL LONG NY_OPEN @79.5100 -> STOP -1.02R | why-taken: SWEEP LONG in NY_OPEN: H4_BULL bias, below_vwap (vwap_dist=-0.7970), A
+
+  OBSERVATIONS  (confirmed, N>=8 -- test in backtest before trusting):
+
+  WATCH  (too few trades to conclude -- keep an eye):
+    - Expectancy -0.110R / $-10.90 per trade over 2 trades (PF 0.77, WR 50.0%).
+    - [low n] LONG: 2 trades, -0.2R total, WR 50.0%.
+
+  saved report : C:\Users\conno\NinjaKing\shared\reports\reflections\reflect_MCL_2026-07-21.md
+====================================================================
+====================================================================
+  MES REFLECTION  --  2026-07-21 16:30:06 ET
+  (reads the journal; NEVER changes the live trigger)
+====================================================================
+
+  SUMMARY  (1 closed trades)
+    win rate      : 0.0% (0W / 1L / 0BE)
+    profit factor : 0.00
+    total         : -1.00R   $-96.40
+    expectancy    : -1.000R / $-96.40 per trade
+    avg win/loss  : +0.00R / -1.00R   max consec losses: 1
+
+  BY DIRECTION
+    SHORT          n=1   wr=0.0   totalR=-1.0    $-96.4    
+  BY EXIT REASON
+    STOP           n=1   wr=0.0   totalR=-1.0    $-96.4    
+  BY SESSION
+    NY_OPEN        n=1   wr=0.0   totalR=-1.0    $-96.4    
+  BY VWAP SIDE
+    above_vwap     n=1   wr=0.0   totalR=-1.0    $-96.4    
+  BY DAY OF WEEK
+    Tue            n=1   wr=0.0   totalR=-1.0    $-96.4    
+  BY H4 REGIME
+    H4_BEAR        n=1   wr=0.0   totalR=0.0     $0.0      
+
+  FAILURE ANALYSIS  (winners 0 vs losers 1 -- what loses, and why-taken):
+    sample losers (why-taken vs outcome):
+       - MES SHORT NY_OPEN @7531.5000 -> STOP -1.00R | why-taken: SWEEP SHORT in NY_OPEN: H4_BEAR bias, above_vwap (vwap_dist=12.5918), 
+
+  OBSERVATIONS  (confirmed, N>=8 -- test in backtest before trusting):
+
+  WATCH  (too few trades to conclude -- keep an eye):
+    - Expectancy -1.000R / $-96.40 per trade over 1 trades (PF 0.00, WR 0.0%).
+    - [low n] SHORT: 1 trades, -1.0R total, WR 0.0%.
+
+  saved report : C:\Users\conno\NinjaKing\shared\reports\reflections\reflect_MES_2026-07-21.md
+====================================================================
+====================================================================
+  MYM REFLECTION  --  2026-07-21 16:30:06 ET
+  (reads the journal; NEVER changes the live trigger)
+====================================================================
+
+  0 closed MYM trades in the journal yet -- nothing to reflect on.
+  The loop is ready: it will produce a report the moment trades accrue.
+====================================================================
+  MGC REFLECTION  --  2026-07-21 16:30:06 ET
+  (reads the journal; NEVER changes the live trigger)
+====================================================================
+
+  0 closed MGC trades in the journal yet -- nothing to reflect on.
+  The loop is ready: it will produce a report the moment trades accrue.
+====================================================================
+  MBT REFLECTION  --  2026-07-21 16:30:06 ET
+  (reads the journal; NEVER changes the live trigger)
+====================================================================
+
+  0 closed MBT trades in the journal yet -- nothing to reflect on.
+  The loop is ready: it will produce a report the moment trades accrue.
+====================================================================
+  MHG REFLECTION  --  2026-07-21 16:30:06 ET
+  (reads the journal; NEVER changes the live trigger)
+====================================================================
+
+  0 closed MHG trades in the journal yet -- nothing to reflect on.
+  The loop is ready: it will produce a report the moment trades accrue.
+====================================================================
+  MNQ REFLECTION  --  2026-07-21 16:30:06 ET
+  (reads the journal; NEVER changes the live trigger)
+====================================================================
+
+  SUMMARY  (3 closed trades)
+    win rate      : 33.3% (1W / 2L / 0BE)
+    profit factor : 0.23
+    total         : -1.10R   $-576.50
+    expectancy    : -0.367R / $-192.17 per trade
+    avg win/loss  : +0.00R / -0.55R   max consec losses: 2
+
+  BY DIRECTION
+    SHORT          n=3   wr=33.3  totalR=-1.1    $-576.5   
+  BY EXIT REASON
+    BREAKEVEN      n=2   wr=50.0  totalR=0.0     $-344.0   
+    STOP_LOSS      n=1   wr=0.0   totalR=-1.1    $-232.5   
+  BY SESSION
+    NY_OPEN        n=1   wr=0.0   totalR=0       $-554.0   
+    PRE_NY         n=2   wr=50.0  totalR=-1.1    $-234.5   
+  BY VWAP SIDE
+    below_vwap     n=1   wr=0.0   totalR=0.0     $-514.0   
+    above_vwap     n=2   wr=50.0  totalR=-1.1    $-62.5    
+  BY DAY OF WEEK
+    Thu            n=1   wr=100.0 totalR=0.0     $170.0    
+    Mon            n=2   wr=0.0   totalR=-1.1    $-746.5   
+  BY H4 REGIME
+    NORMAL         n=3   wr=33.3  totalR=0.0     $0.0      
+
+  FAILURE ANALYSIS  (winners 1 vs losers 2 -- what loses, and why-taken):
+    avg hold: winners 60m vs losers 7m
+    sample losers (why-taken vs outcome):
+       - MNQ SHORT PRE_NY @29891.7500 -> STOP_LOSS -1.10R | why-taken: All SMC layers confirmed: H4 bearish bias 80/100 with aligned EMAs and
+       - MNQ SHORT NY_OPEN @29856.5000 -> BREAKEVEN 0.00R | why-taken: All SMC layers confirmed: H4 bearish bias 80/100 with aligned EMAs and
+
+  OBSERVATIONS  (confirmed, N>=8 -- test in backtest before trusting):
+
+  WATCH  (too few trades to conclude -- keep an eye):
+    - Expectancy -0.367R / $-192.17 per trade over 3 trades (PF 0.23, WR 33.3%).
+    - [low n] SHORT: 3 trades, -1.1R total, WR 33.3%.
+
+  saved report : C:\Users\conno\NinjaKing\shared\reports\reflections\reflect_MNQ_2026-07-21.md
+====================================================================
+====================================================================
+  ALL REFLECTION  --  2026-07-21 16:30:06 ET
+  (reads the journal; NEVER changes the live trigger)
+====================================================================
+
+  SUMMARY  (6 closed trades)
+    win rate      : 33.3% (2W / 4L / 0BE)
+    profit factor : 0.26
+    total         : -2.32R   $-694.70
+    expectancy    : -0.387R / $-115.78 per trade
+    avg win/loss  : +0.40R / -0.78R   max consec losses: 3
+
+  BY INSTRUMENT
+    MCL            n=2   wr=50.0  totalR=-0.22   $-21.8    
+    MES            n=1   wr=0.0   totalR=-1.0    $-96.4    
+    MNQ            n=3   wr=33.3  totalR=-1.1    $-576.5   
+  BY DIRECTION
+    LONG           n=2   wr=50.0  totalR=-0.22   $-21.8    
+    SHORT          n=4   wr=25.0  totalR=-2.1    $-672.9   
+  BY EXIT REASON
+    FLAT_CLOSE_OR_MANUAL n=1   wr=100.0 totalR=0.8     $71.6     
+    BREAKEVEN      n=2   wr=50.0  totalR=0.0     $-344.0   
+    STOP_LOSS      n=1   wr=0.0   totalR=-1.1    $-232.5   
+    STOP           n=2   wr=0.0   totalR=-2.02   $-189.8   
+  BY SESSION
+    PRE_NY         n=2   wr=50.0  totalR=-1.1    $-234.5   
+    NY_OPEN        n=4   wr=25.0  totalR=-1.22   $-672.2   
+  BY VWAP SIDE
+    below_vwap     n=3   wr=33.3  totalR=-0.22   $-535.8   
+    above_vwap     n=3   wr=33.3  totalR=-2.1    $-158.9   
+  BY DAY OF WEEK
+    Thu            n=1   wr=100.0 totalR=0.0     $170.0    
+    Mon            n=2   wr=0.0   totalR=-1.1    $-746.5   
+    Tue            n=3   wr=33.3  totalR=-1.22   $-118.2   
+  BY H4 REGIME
+    NORMAL         n=3   wr=33.3  totalR=0.0     $0.0      
+    H4_BULL        n=2   wr=50.0  totalR=0.0     $0.0      
+    H4_BEAR        n=1   wr=0.0   totalR=0.0     $0.0      
+
+  FAILURE ANALYSIS  (winners 2 vs losers 4 -- what loses, and why-taken):
+    avg hold: winners 114m vs losers 37m
+    sample losers (why-taken vs outcome):
+       - MNQ SHORT PRE_NY @29891.7500 -> STOP_LOSS -1.10R | why-taken: All SMC layers confirmed: H4 bearish bias 80/100 with aligned EMAs and
+       - MNQ SHORT NY_OPEN @29856.5000 -> BREAKEVEN 0.00R | why-taken: All SMC layers confirmed: H4 bearish bias 80/100 with aligned EMAs and
+       - MCL LONG NY_OPEN @79.5100 -> STOP -1.02R | why-taken: SWEEP LONG in NY_OPEN: H4_BULL bias, below_vwap (vwap_dist=-0.7970), A
+       - MES SHORT NY_OPEN @7531.5000 -> STOP -1.00R | why-taken: SWEEP SHORT in NY_OPEN: H4_BEAR bias, above_vwap (vwap_dist=12.5918), 
+
+  ROSTER HEALTH  (trailing 183d vs validated benchmark -- ACTIONS, not description):
+    MCL  [INSUFFICIENT SAMPLE] n=2   exp=-0.11R bench=0.22R -> keep per config; trust the quarterly edge_decay backtest refresh, not these 2 trades
+    MYM  [INSUFFICIENT SAMPLE] n=0   exp=+0.00R bench=0.26R -> keep per config; trust the quarterly edge_decay backtest refresh, not these 0 trades
+    MGC  [INSUFFICIENT SAMPLE] n=0   exp=+0.00R bench=0.28R -> keep per config; trust the quarterly edge_decay backtest refresh, not these 0 trades
+    MHG  [INSUFFICIENT SAMPLE] n=0   exp=+0.00R bench=0.30R -> keep per config; trust the quarterly edge_decay backtest refresh, not these 0 trades
+    SIL  [INSUFFICIENT SAMPLE] n=0   exp=+0.00R bench=0.22R -> keep per config; trust the quarterly edge_decay backtest refresh, not these 0 trades
+    MBT  [INSUFFICIENT SAMPLE] n=0   exp=+0.00R bench=0.48R -> keep per config; trust the quarterly edge_decay backtest refresh, not these 0 trades
+    MES  [INSUFFICIENT SAMPLE] n=1   exp=-1.00R bench=0.16R -> keep per config; trust the quarterly edge_decay backtest refresh, not these 1 trades
+    MNQ  [INSUFFICIENT SAMPLE] n=3   exp=-0.37R bench=0.21R -> keep per config; trust the quarterly edge_decay backtest refresh, not these 3 trades
+
+  OBSERVATIONS  (confirmed, N>=8 -- test in backtest before trusting):
+
+  WATCH  (too few trades to conclude -- keep an eye):
+    - Expectancy -0.387R / $-115.78 per trade over 6 trades (PF 0.26, WR 33.3%).
+    - [low n] LONG: 2 trades, -0.2R total, WR 50.0%.
+    - [low n] SHORT: 4 trades, -2.1R total, WR 25.0%.
+
+  saved report : C:\Users\conno\NinjaKing\shared\reports\reflections\reflect_ALL_2026-07-21.md
+====================================================================

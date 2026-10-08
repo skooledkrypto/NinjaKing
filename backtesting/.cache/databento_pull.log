@@ -1,0 +1,243 @@
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2024-09-18 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2025-09-17 (degraded), 2025-09-24 (degraded), 2025-11-28 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2026-01-31 (degraded), 2026-03-15 (degraded), 2026-03-16 (degraded)... See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2026-05-24 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2024-09-18 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2025-09-17 (degraded), 2025-09-24 (degraded), 2025-11-28 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2026-01-31 (degraded), 2026-03-15 (degraded), 2026-03-16 (degraded)... See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2026-05-24 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2024-09-18 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2025-09-17 (degraded), 2025-09-24 (degraded), 2025-11-28 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2026-01-31 (degraded), 2026-03-15 (degraded), 2026-03-16 (degraded)... See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2026-05-24 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2024-09-18 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2025-09-17 (degraded), 2025-09-24 (degraded), 2025-11-28 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2026-01-31 (degraded), 2026-03-15 (degraded), 2026-03-16 (degraded)... See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2026-05-24 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2024-09-18 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2025-09-17 (degraded), 2025-09-24 (degraded), 2025-11-28 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2026-01-31 (degraded), 2026-03-15 (degraded), 2026-03-16 (degraded)... See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2026-05-24 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2024-09-18 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2025-09-17 (degraded), 2025-09-24 (degraded), 2025-11-28 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2026-01-31 (degraded), 2026-03-15 (degraded), 2026-03-16 (degraded)... See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2026-05-24 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2024-09-18 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2025-09-17 (degraded), 2025-09-24 (degraded), 2025-11-28 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2026-01-31 (degraded), 2026-03-15 (degraded), 2026-03-16 (degraded)... See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2026-05-24 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2024-09-18 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2025-09-17 (degraded), 2025-09-24 (degraded), 2025-11-28 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2026-01-31 (degraded), 2026-03-15 (degraded), 2026-03-16 (degraded)... See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2026-05-24 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2024-09-18 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2025-09-17 (degraded), 2025-09-24 (degraded), 2025-11-28 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2026-01-31 (degraded), 2026-03-15 (degraded), 2026-03-16 (degraded)... See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2026-05-24 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2024-09-18 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2025-09-17 (degraded), 2025-09-24 (degraded), 2025-11-28 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2026-01-31 (degraded), 2026-03-15 (degraded), 2026-03-16 (degraded)... See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2026-05-24 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2024-09-18 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2025-09-17 (degraded), 2025-09-24 (degraded), 2025-11-28 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2026-01-31 (degraded), 2026-03-15 (degraded), 2026-03-16 (degraded)... See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2026-05-24 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2024-09-18 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2025-09-17 (degraded), 2025-09-24 (degraded), 2025-11-28 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2026-01-31 (degraded), 2026-03-15 (degraded), 2026-03-16 (degraded)... See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2026-05-24 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2024-09-18 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2025-09-17 (degraded), 2025-09-24 (degraded), 2025-11-28 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2026-01-31 (degraded), 2026-03-15 (degraded), 2026-03-16 (degraded)... See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2026-05-24 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2024-09-18 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2025-09-17 (degraded), 2025-09-24 (degraded), 2025-11-28 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2026-01-31 (degraded), 2026-03-15 (degraded), 2026-03-16 (degraded)... See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2026-05-24 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2024-09-18 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2025-09-17 (degraded), 2025-09-24 (degraded), 2025-11-28 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2026-01-31 (degraded), 2026-03-15 (degraded), 2026-03-16 (degraded)... See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2026-05-24 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2024-09-18 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2025-09-17 (degraded), 2025-09-24 (degraded), 2025-11-28 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2026-01-31 (degraded), 2026-03-15 (degraded), 2026-03-16 (degraded)... See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2026-05-24 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2024-09-18 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2025-09-17 (degraded), 2025-09-24 (degraded), 2025-11-28 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2026-01-31 (degraded), 2026-03-15 (degraded), 2026-03-16 (degraded)... See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2026-05-24 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2024-09-18 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2025-09-17 (degraded), 2025-09-24 (degraded), 2025-11-28 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2026-01-31 (degraded), 2026-03-15 (degraded), 2026-03-16 (degraded)... See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2026-05-24 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2024-09-18 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2025-09-17 (degraded), 2025-09-24 (degraded), 2025-11-28 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2026-01-31 (degraded), 2026-03-15 (degraded), 2026-03-16 (degraded)... See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2026-05-24 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2024-09-18 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2025-09-17 (degraded), 2025-09-24 (degraded), 2025-11-28 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2026-01-31 (degraded), 2026-03-15 (degraded), 2026-03-16 (degraded)... See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2026-05-24 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2024-09-18 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2025-09-17 (degraded), 2025-09-24 (degraded), 2025-11-28 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2026-01-31 (degraded), 2026-03-15 (degraded), 2026-03-16 (degraded)... See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2026-05-24 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2024-09-18 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2025-09-17 (degraded), 2025-09-24 (degraded), 2025-11-28 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2026-01-31 (degraded), 2026-03-15 (degraded), 2026-03-16 (degraded)... See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2026-05-24 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2024-09-18 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2025-09-17 (degraded), 2025-09-24 (degraded), 2025-11-28 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2026-01-31 (degraded), 2026-03-15 (degraded), 2026-03-16 (degraded)... See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2026-05-24 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2024-09-18 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2025-09-17 (degraded), 2025-09-24 (degraded), 2025-11-28 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2026-01-31 (degraded), 2026-03-15 (degraded), 2026-03-16 (degraded)... See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:79: BentoWarning: The streaming request contained one or more days which have reduced quality: 2026-05-24 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+Databento ledger: spent $0.00 / budget $100.00 (remaining $100.00)
+  pulling CL (est $3.00, remaining after = $97.00)...
+  CL    M5=171362 H1=14730 H4=3946 span=('2024-01-01', '2026-07-09')
+  pulling NG (est $2.76, remaining after = $94.24)...
+  NG    M5=171777 H1=14777 H4=3947 span=('2024-01-01', '2026-07-09')
+  pulling RB (est $1.83, remaining after = $92.41)...
+  RB    M5=140830 H1=14376 H4=3906 span=('2024-01-01', '2026-07-09')
+  pulling HO (est $1.93, remaining after = $90.48)...
+  HO    M5=145240 H1=14404 H4=3912 span=('2024-01-01', '2026-07-09')
+  pulling GC (est $0.11, remaining after = $90.37)...
+  GC    M5=16645 H1=5656 H4=2569 span=('2024-01-01', '2026-07-09')
+  pulling SI (est $0.06, remaining after = $90.31)...
+  SI    M5=9361 H1=3645 H4=1905 span=('2024-01-01', '2026-07-09')
+  pulling HG (est $0.06, remaining after = $90.25)...
+  HG    M5=10563 H1=4519 H4=2180 span=('2024-01-01', '2026-07-09')
+  pulling ES (est $3.23, remaining after = $87.02)...
+  ES    M5=177544 H1=14808 H4=3932 span=('2024-01-01', '2026-07-09')
+  pulling NQ (est $3.23, remaining after = $83.79)...
+  NQ    M5=177504 H1=14808 H4=3932 span=('2024-01-01', '2026-07-09')
+  pulling YM (est $3.12, remaining after = $80.67)...
+  YM    M5=176251 H1=14807 H4=3932 span=('2024-01-01', '2026-07-09')
+  pulling RTY (est $3.07, remaining after = $77.60)...
+  RTY   M5=175726 H1=14807 H4=3932 span=('2024-01-01', '2026-07-09')
+  pulling ZN (est $2.40, remaining after = $75.19)...
+  ZN    M5=147085 H1=13495 H4=3791 span=('2024-01-01', '2026-07-09')
+  pulling ZB (est $2.15, remaining after = $73.04)...
+  ZB    M5=141410 H1=13037 H4=3695 span=('2024-01-01', '2026-07-09')
+  pulling ZF (est $1.96, remaining after = $71.09)...
+  ZF    M5=123697 H1=11418 H4=3284 span=('2024-01-01', '2026-07-09')
+  pulling ZS (est $1.37, remaining after = $69.72)...
+  ZS    M5=93100 H1=9749 H4=3149 span=('2024-01-02', '2026-07-09')
+  pulling ZC (est $1.39, remaining after = $68.32)...
+  ZC    M5=103668 H1=10650 H4=3340 span=('2024-01-02', '2026-07-09')
+  pulling ZW (est $1.38, remaining after = $66.95)...
+  ZW    M5=99393 H1=9798 H4=3053 span=('2024-01-02', '2026-07-09')
+  pulling ZL (est $1.24, remaining after = $65.71)...
+  ZL    M5=84742 H1=8822 H4=2837 span=('2024-01-02', '2026-07-09')
+  pulling ZM (est $1.12, remaining after = $64.59)...
+  ZM    M5=84715 H1=9234 H4=2992 span=('2024-01-02', '2026-07-09')
+  pulling 6E (est $1.18, remaining after = $63.41)...
+  6E    M5=93728 H1=13533 H4=3865 span=('2024-01-01', '2026-07-09')
+  pulling 6J (est $1.10, remaining after = $62.32)...
+  6J    M5=82624 H1=12823 H4=3836 span=('2024-01-01', '2026-07-09')
+  pulling 6B (est $0.96, remaining after = $61.35)...
+  6B    M5=70894 H1=10603 H4=3514 span=('2024-01-01', '2026-07-09')
+  pulling 6A (est $1.04, remaining after = $60.31)...
+  6A    M5=72906 H1=10649 H4=3564 span=('2024-01-01', '2026-07-09')
+  pulling 6C (est $0.85, remaining after = $59.47)...
+  6C    M5=59548 H1=8203 H4=3005 span=('2024-01-02', '2026-07-09')
+
+Databento ledger now: spent $40.53 / budget $100.00 (remaining $59.47)

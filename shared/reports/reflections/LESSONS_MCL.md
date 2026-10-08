@@ -1,0 +1,15 @@
+# MCL LESSONS LEDGER (journal-derived; test before trusting)
+- [2026-08-12] Expectancy -0.580R / $-28.15 per trade over 8 trades (PF 0.38, WR 25.0%).
+- [2026-08-12] Exit mix: 0 TP / 5 STOP / 3 FLAT-or-manual. TP:STOP = 0.00.
+- [2026-08-12] Best session by R: NY_OPEN (1.0R); worst: PRE_NY (-2.2R). BACKTEST session gating.
+- [2026-08-12] Max consecutive losses = 5 -> confirm sizing survives this streak (DD > exits, per edge findings).
+- [2026-08-13] Expectancy -0.578R / $-29.51 per trade over 9 trades (PF 0.35, WR 22.2%).
+- [2026-08-13] Exit mix: 0 TP / 5 STOP / 4 FLAT-or-manual. TP:STOP = 0.00.
+- [2026-08-13] Best session by R: NY_OPEN (1.0R); worst: LONDON (-2.7R). BACKTEST session gating.
+- [2026-08-13] Max consecutive losses = 6 -> confirm sizing survives this streak (DD > exits, per edge findings).
+- [2026-08-19] Expectancy -0.460R / $-22.20 per trade over 10 trades (PF 0.45, WR 30.0%).
+- [2026-08-19] Exit mix: 0 TP / 5 STOP / 5 FLAT-or-manual. TP:STOP = 0.00.
+- [2026-08-19] Best session by R: NY_OPEN (1.6R); worst: LONDON (-2.7R). BACKTEST session gating.
+- [2026-08-20] Expectancy -1.055R / $-59.13 per trade over 11 trades (PF 0.22, WR 27.3%).
+- [2026-08-20] Exit mix: 0 TP / 5 STOP / 6 FLAT-or-manual. TP:STOP = 0.00.
+- [2026-08-20] Best session by R: AFTERNOON (-1.3R); worst: NY_OPEN (-5.4R). BACKTEST session gating.

@@ -1,0 +1,100 @@
+{
+  "is_months": 11.09,
+  "oos_months": 4.84,
+  "ungated_is": {
+    "n_trades": 3,
+    "trades_per_month": 0.2705896897020645,
+    "win_rate": 33.333333333333336,
+    "pf": 0.663505544798451,
+    "avg_r": -0.20533333333333337,
+    "total_pnl": -152.92999999999998,
+    "max_loss_streak": 2,
+    "worst_3mo": -152.93,
+    "best_3mo": -152.93,
+    "max_dd": 454.48
+  },
+  "ungated_oos": {
+    "n_trades": 0,
+    "trades_per_month": 0.0,
+    "win_rate": 0.0,
+    "pf": 0.0,
+    "avg_r": 0.0,
+    "total_pnl": 0.0,
+    "max_loss_streak": 0,
+    "worst_3mo": 0.0,
+    "best_3mo": 0.0,
+    "max_dd": 0.0
+  },
+  "gated_rsi_is": {
+    "n_trades": 2,
+    "trades_per_month": 0.18039312646804298,
+    "win_rate": 50.0,
+    "pf": 1.2224834799529738,
+    "avg_r": 0.21099999999999997,
+    "total_pnl": 54.880000000000024,
+    "max_loss_streak": 1,
+    "worst_3mo": 54.880000000000024,
+    "best_3mo": 54.880000000000024,
+    "max_dd": 246.67
+  },
+  "gated_rsi_oos": {
+    "n_trades": 0,
+    "trades_per_month": 0.0,
+    "win_rate": 0.0,
+    "pf": 0.0,
+    "avg_r": 0.0,
+    "total_pnl": 0.0,
+    "max_loss_streak": 0,
+    "worst_3mo": 0.0,
+    "best_3mo": 0.0,
+    "max_dd": 0.0
+  },
+  "gated_tight_is": {
+    "n_trades": 2,
+    "trades_per_month": 0.18039312646804298,
+    "win_rate": 50.0,
+    "pf": 1.2224834799529738,
+    "avg_r": 0.21099999999999997,
+    "total_pnl": 54.880000000000024,
+    "max_loss_streak": 1,
+    "worst_3mo": 54.880000000000024,
+    "best_3mo": 54.880000000000024,
+    "max_dd": 246.67
+  },
+  "gated_tight_oos": {
+    "n_trades": 0,
+    "trades_per_month": 0.0,
+    "win_rate": 0.0,
+    "pf": 0.0,
+    "avg_r": 0.0,
+    "total_pnl": 0.0,
+    "max_loss_streak": 0,
+    "worst_3mo": 0.0,
+    "best_3mo": 0.0,
+    "max_dd": 0.0
+  },
+  "slow_regime_is": {
+    "n_trades": 1,
+    "trades_per_month": 0.2733229188909742,
+    "win_rate": 100.0,
+    "pf": 9999.0,
+    "avg_r": 1.454,
+    "total_pnl": 301.55,
+    "max_loss_streak": 0,
+    "worst_3mo": 301.55,
+    "best_3mo": 301.55,
+    "max_dd": 0.0
+  },
+  "slow_regime_oos": {
+    "n_trades": 0,
+    "trades_per_month": 0.0,
+    "win_rate": 0.0,
+    "pf": 0.0,
+    "avg_r": 0.0,
+    "total_pnl": 0.0,
+    "max_loss_streak": 0,
+    "worst_3mo": 0.0,
+    "best_3mo": 0.0,
+    "max_dd": 0.0
+  }
+}

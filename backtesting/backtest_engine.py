@@ -142,6 +142,8 @@ class NinjaKingBacktester:
         db_path=None,
         csv_path=None,
         disable_mffu=False,
+        include_ema_bounce=False,
+        slippage_pts=None,
     ):
         """
         start_date, end_date: strings "YYYY-MM-DD" or date objects
@@ -149,6 +151,8 @@ class NinjaKingBacktester:
         min_confluence:       minimum score to take a trade (default 90)
         db_path:              SQLite path for candle data (overrides csv_path)
         csv_path:             CSV file path if no SQLite available
+        include_ema_bounce:   also scan EMA bounce setups when no sweep found
+        slippage_pts:         latency slippage in points (None = use LATENCY_SLIPPAGE_POINTS from config)
         """
         from config import DB_PATH, MNQ_POINT_VALUE, MFFU_PROFIT_TARGET, MFFU_DAILY_LOSS_HARD_STOP, MFFU_MAX_EOD_DD
 
@@ -163,7 +167,9 @@ class NinjaKingBacktester:
         self.daily_loss_limit  = MFFU_DAILY_LOSS_HARD_STOP
         self.max_eod_dd        = MFFU_MAX_EOD_DD
 
-        self.disable_mffu = disable_mffu
+        self.disable_mffu      = disable_mffu
+        self.include_ema_bounce = include_ema_bounce
+        self.slippage_pts      = slippage_pts  # None = use config default
 
         # State
         self.balance          = starting_balance
@@ -426,6 +432,8 @@ class NinjaKingBacktester:
 
                 fs["setups_found"] += len(setups)
 
+                trade_taken_this_bar = False
+
                 for setup in setups:
                     sweep = setup.get("sweep", {})
                     if sweep.get("detected"):
@@ -470,15 +478,15 @@ class NinjaKingBacktester:
                     if risk["contracts"] < 1:
                         continue
 
-                    # Pass full df_m5 so exit scanner can look at future bars
                     trade = self._simulate_trade(
-                        self.df_m5, i, setup, entry_fvg, risk, cf, bar_time, h4_bias
+                        self.df_m5, i, setup, entry_fvg, risk, cf, bar_time, h4_bias, tech,
+                        signal_source="SWEEP",
                     )
 
                     if trade:
                         fs["trades_taken"] += 1
                         self.trades.append(trade)
-                        self.daily_pnl     += trade["pnl_dollars"]
+                        self.daily_pnl      += trade["pnl_dollars"]
                         self.eval_total_pnl += trade["pnl_dollars"]
                         self.balance        += trade["pnl_dollars"]
 
@@ -489,7 +497,76 @@ class NinjaKingBacktester:
                         else:
                             consecutive_losses = 0
 
+                        trade_taken_this_bar = True
                         break  # one trade per scan cycle
+
+                # EMA bounce fallback: runs when no sweep triggered this bar
+                if not trade_taken_this_bar and not setups and self.include_ema_bounce:
+                    from analysis.ema_bounce_scanner import scan_ema_bounce, EMA_BOUNCE_THRESHOLD
+                    eb_setups = scan_ema_bounce(m5_slice, tech, h4_bias)
+                    for eb in eb_setups:
+                        if not eb.get("confluence_proceed"):
+                            continue
+                        eb_fvg  = eb["entry_fvg"]
+                        eb_dir  = eb["direction"]
+                        eb_score = eb.get("confluence_score", 60)
+
+                        # AI proxy: same tight criteria used in backtest research
+                        _bias_dir   = h4_bias.get("bias", "NEUTRAL")
+                        _ema20      = tech.get("ema20_h4", 0)
+                        _ema50      = tech.get("ema50_h4", 0)
+                        _price      = tech.get("current_price", 0)
+                        _rsi_bull   = tech.get("rsi_bullish", True)
+                        _emb        = (
+                            (_bias_dir == "BULLISH" and _ema50 > 0 and _price > _ema20 > _ema50) or
+                            (_bias_dir == "BEARISH" and _ema50 > 0 and _price < _ema20 < _ema50)
+                        )
+                        _rsi_ok     = (
+                            (eb_dir == "LONG"  and _rsi_bull) or
+                            (eb_dir == "SHORT" and not _rsi_bull)
+                        )
+                        # AI proxy gate: ema_matches_bias AND rsi_aligned
+                        if not (_emb and _rsi_ok):
+                            continue
+
+                        mffu_status_eb = self._get_mffu_status()
+                        risk_eb = calculate_position_size(
+                            self.balance,
+                            eb_fvg["entry_price"],
+                            eb_fvg["stop_loss"],
+                            tech.get("atr_m5", 10),
+                            eb_score,
+                            eb_dir,
+                            self._get_session_info(bar_time),
+                            mffu_status_eb,
+                        )
+                        if risk_eb["contracts"] < 1:
+                            continue
+
+                        cf_eb = {
+                            "total_score": eb_score,
+                            "grade":       "A+",
+                            "proceed":     True,
+                        }
+                        trade_eb = self._simulate_trade(
+                            self.df_m5, i, eb, eb_fvg, risk_eb, cf_eb,
+                            bar_time, h4_bias, tech,
+                            signal_source="EMA_BOUNCE",
+                        )
+                        if trade_eb:
+                            fs["trades_taken"] += 1
+                            self.trades.append(trade_eb)
+                            self.daily_pnl      += trade_eb["pnl_dollars"]
+                            self.eval_total_pnl += trade_eb["pnl_dollars"]
+                            self.balance        += trade_eb["pnl_dollars"]
+
+                            if trade_eb["pnl_dollars"] < 0:
+                                consecutive_losses += 1
+                                if consecutive_losses >= 2:
+                                    pause_until = bar_time + timedelta(minutes=30)
+                            else:
+                                consecutive_losses = 0
+                            break
 
             except Exception as e:
                 log.debug("Backtest scan error at %s: %s", bar_time, str(e))
@@ -501,15 +578,18 @@ class NinjaKingBacktester:
         print("  Backtest complete. %d trades simulated." % len(self.trades))
         return self.trades
 
-    def _simulate_trade(self, df_m5, entry_bar_idx, setup, entry_fvg, risk, cf, bar_time, h4_bias):
+    def _simulate_trade(self, df_m5, entry_bar_idx, setup, entry_fvg, risk, cf, bar_time, h4_bias, tech=None, signal_source="SWEEP"):
         """
         Simulate entry and exit on subsequent bars.
         Single TP at 1.5R -- full position closes at TP1, no partials.
         Returns trade dict or None.
         """
-        from config import MNQ_POINT_VALUE, TP1_R
+        from config import MNQ_POINT_VALUE, TP1_R, LATENCY_SLIPPAGE_POINTS, COMMISSION_PER_RT_MNQ
 
-        direction  = "LONG" if setup["sweep"]["type"] == "SWEEP_LOW" else "SHORT"
+        # EMA bounce sets setup["direction"] directly; sweep derives it from sweep type
+        direction  = setup.get("direction") or (
+            "LONG" if setup["sweep"]["type"] == "SWEEP_LOW" else "SHORT"
+        )
         entry_px   = entry_fvg["entry_price"] + (SPREAD_POINTS if direction == "LONG" else -SPREAD_POINTS)
         stop_loss  = entry_fvg["stop_loss"]
         risk_pts   = abs(entry_px - stop_loss)
@@ -518,7 +598,18 @@ class NinjaKingBacktester:
             return None
 
         contracts   = risk["contracts"]
+        # TP/SL are bracket targets set at signal time — not adjusted for fill slippage
         tp1         = entry_px + risk_pts * TP1_R if direction == "LONG" else entry_px - risk_pts * TP1_R
+
+        # Regime-aware latency slippage: fast bars (range > ATR) get proportionally more slip
+        base_slip  = self.slippage_pts if self.slippage_pts is not None else LATENCY_SLIPPAGE_POINTS
+        entry_bar  = df_m5.iloc[entry_bar_idx]
+        bar_range  = float(entry_bar["high"]) - float(entry_bar["low"])
+        atr_m5     = float((tech or {}).get("atr_m5", 10.0)) or 10.0
+        slip_mult  = min(bar_range / atr_m5, 2.0)
+        effective_slip = base_slip * slip_mult
+        # Apply adverse to fill: LONG fills higher, SHORT fills lower
+        entry_px  += effective_slip if direction == "LONG" else -effective_slip
         total_pnl   = 0.0
         exit_reason = "STOP_LOSS"
         exit_price  = stop_loss
@@ -554,29 +645,50 @@ class NinjaKingBacktester:
             exit_reason = "FLAT_CLOSE"
             exit_price  = last_close
 
-        # Calculate P&L on full position
+        # Calculate gross P&L on full position
         if direction == "LONG":
-            total_pnl = (exit_price - entry_px - SPREAD_POINTS) * contracts * MNQ_POINT_VALUE
+            gross_pnl = (exit_price - entry_px - SPREAD_POINTS) * contracts * MNQ_POINT_VALUE
         else:
-            total_pnl = (entry_px - exit_price - SPREAD_POINTS) * contracts * MNQ_POINT_VALUE
+            gross_pnl = (entry_px - exit_price - SPREAD_POINTS) * contracts * MNQ_POINT_VALUE
+
+        # Deduct round-turn commission per contract (TradeDay rates).
+        commission = contracts * COMMISSION_PER_RT_MNQ
+        total_pnl  = gross_pnl - commission
 
         pnl_r = total_pnl / (risk_pts * contracts * MNQ_POINT_VALUE) if (risk_pts * contracts) > 0 else 0
 
+        _tech  = tech or {}
+        _bias  = h4_bias.get("bias", "NEUTRAL")
+        _ema20 = _tech.get("ema20_h4", 0.0)
+        _ema50 = _tech.get("ema50_h4", 0.0)
+        _price = _tech.get("current_price", 0.0)
+        _ema_matches_bias = (
+            (_bias == "BULLISH" and _ema50 > 0 and _price > _ema20 > _ema50) or
+            (_bias == "BEARISH" and _ema50 > 0 and _price < _ema20 < _ema50)
+        )
+
         return {
-            "entry_time":    str(bar_time),
-            "direction":     direction,
-            "entry_price":   entry_px,
-            "exit_price":    exit_price,
-            "exit_reason":   exit_reason,
-            "contracts":     contracts,
-            "pnl_dollars":   round(total_pnl, 2),
-            "pnl_r":         round(pnl_r, 2),
-            "confluence":    cf["total_score"],
-            "grade":         cf["grade"],
-            "pattern":       setup.get("pattern", "UNKNOWN"),
-            "entry_method":  setup.get("entry_method", "FVG"),
-            "session":       self._get_session_info(bar_time).get("zone_name", "?"),
-            "balance_after": round(self.balance + total_pnl, 2),
+            "entry_time":      str(bar_time),
+            "direction":       direction,
+            "entry_price":     entry_px,
+            "exit_price":      exit_price,
+            "exit_reason":     exit_reason,
+            "contracts":       contracts,
+            "pnl_dollars":     round(total_pnl, 2),
+            "pnl_r":           round(pnl_r, 2),
+            "confluence":      cf["total_score"],
+            "grade":           cf["grade"],
+            "pattern":         setup.get("pattern", "UNKNOWN"),
+            "entry_method":    setup.get("entry_method", "FVG"),
+            "session":         self._get_session_info(bar_time).get("zone_name", "?"),
+            "balance_after":   round(self.balance + total_pnl, 2),
+            "rsi_aligned":     h4_bias.get("rsi_aligned",  False),
+            "ema_aligned":     h4_bias.get("ema_aligned",  False),
+            "h4_rsi":          _tech.get("rsi_h4", 50.0),
+            "h4_bias_dir":     _bias,
+            "ema_matches_bias": _ema_matches_bias,
+            "signal_source":   signal_source,
+            "slippage_pts":    round(effective_slip, 3),
         }
 
     # ------------------------------------------------------------------
@@ -769,4 +881,117 @@ class NinjaKingBacktester:
             "PASS" if meets_wr else "FAIL", summary["win_rate_pct"]))
         print("    Profit Factor 2.5+: %s (actual %s)" % (
             "PASS" if meets_pf else "FAIL", pf_str))
+        print("")
+
+    def generate_split_report(self):
+        """
+        Split trades into AI-WOULD-GO vs AI-WOULD-VETO based on offline proxies:
+          Proxy 1 (loose): rsi_aligned=True  -- RSI agrees with H4 BOS direction
+          Proxy 2 (tight): rsi_aligned AND ema_matches_bias -- both indicators agree
+        This measures System B (scanner + AI veto) vs System A (scanner-only).
+        """
+        if not self.trades:
+            print("  No trades -- nothing to split.")
+            return
+
+        def _stats(group):
+            if not group:
+                return None
+            n         = len(group)
+            wins      = sum(1 for t in group if t.get("exit_reason") == "TP1")
+            losses    = sum(1 for t in group if t.get("exit_reason") == "STOP_LOSS")
+            flat_n    = sum(1 for t in group if t.get("exit_reason") == "FLAT_CLOSE")
+            win_rate  = wins * 100.0 / n
+            g_win     = sum(t["pnl_dollars"] for t in group if t["pnl_dollars"] > 0)
+            g_loss    = abs(sum(t["pnl_dollars"] for t in group if t["pnl_dollars"] < 0))
+            pf        = g_win / g_loss if g_loss > 0 else 9999.0
+            avg_r     = sum(t.get("pnl_r", 0) for t in group) / n
+            total_pnl = sum(t["pnl_dollars"] for t in group)
+
+            # Max sequential equity drawdown
+            peak = eq = max_dd = 0.0
+            for t in group:
+                eq   += t["pnl_dollars"]
+                peak  = max(peak, eq)
+                max_dd = max(max_dd, peak - eq)
+
+            # Longest consecutive loss streak
+            streak = max_streak = 0
+            for t in group:
+                if t["pnl_dollars"] < 0:
+                    streak += 1
+                    max_streak = max(max_streak, streak)
+                else:
+                    streak = 0
+
+            return dict(n=n, wins=wins, losses=losses, flat_n=flat_n,
+                        win_rate=win_rate, pf=pf, avg_r=avg_r,
+                        total_pnl=total_pnl, max_dd=max_dd, max_streak=max_streak)
+
+        all_t    = self.trades
+        go_t     = [t for t in all_t if     t.get("rsi_aligned",     False)]
+        veto_t   = [t for t in all_t if not t.get("rsi_aligned",     False)]
+        tight_t  = [t for t in all_t if     t.get("rsi_aligned",     False)
+                                         and t.get("ema_matches_bias", False)]
+        tveto_t  = [t for t in all_t if not (t.get("rsi_aligned",     False)
+                                          and t.get("ema_matches_bias", False))]
+
+        sa  = _stats(all_t)
+        sg  = _stats(go_t)
+        sv  = _stats(veto_t)
+        stg = _stats(tight_t)
+        stv = _stats(tveto_t)
+
+        n_all = sa["n"] if sa else 1
+
+        def _row(label, s):
+            if s is None:
+                return "  %-30s  (no trades)" % label
+            pct  = s["n"] * 100.0 / max(n_all, 1)
+            pf_s = "N/A " if s["pf"] >= 9999 else "%.2f" % s["pf"]
+            return ("  %-30s  %4d (%3.0f%%)  %5.1f%% WR  PF %-5s"
+                    "  avgR %+.2f  maxDD $%5.0f  streak %d" % (
+                        label, s["n"], pct, s["win_rate"], pf_s,
+                        s["avg_r"], s["max_dd"], s["max_streak"]))
+
+        W = 92
+        print("")
+        print("  " + "=" * W)
+        print("  SYSTEM A vs SYSTEM B  --  Offline AI-Veto Split Analysis")
+        print("  " + "=" * W)
+        print("")
+        print("  PROXY 1 (loose): rsi_aligned = RSI agrees with H4 BOS direction")
+        print("  " + "-" * W)
+        print(_row("ALL  [System A -- scanner only]", sa))
+        print(_row("AI-WOULD-GO  (rsi_aligned=True)", sg))
+        print(_row("AI-WOULD-VETO (rsi conflicts)",   sv))
+        print("")
+        print("  PROXY 2 (tight): rsi_aligned AND EMA ordering matches bias direction")
+        print("  " + "-" * W)
+        print(_row("ALL  [System A -- scanner only]",    sa))
+        print(_row("TIGHT-GO  (rsi + ema both aligned)", stg))
+        print(_row("TIGHT-VETO (either misaligned)",     stv))
+        print("")
+        print("  KEY FINDINGS:")
+        if sg and sa:
+            go_pct   = sg["n"] * 100.0 / max(n_all, 1)
+            wr_delta = sg["win_rate"] - sa["win_rate"]
+            print("    System B live freq : %d / %d trades (%.0f%% of scanner output)" % (
+                sg["n"], n_all, go_pct))
+            print("    System B WR        : %.1f%%  vs  System A %.1f%%  (delta %+.1f%%)" % (
+                sg["win_rate"], sa["win_rate"], wr_delta))
+        if sv:
+            veto_wr = sv["win_rate"]
+            if veto_wr >= 65:
+                verdict = "AI removing winners -- EDGE LOSS"
+            elif veto_wr >= 45:
+                verdict = "AI removing coin-flips -- frequency loss, neutral edge"
+            else:
+                verdict = "AI correctly blocking losers -- edge GAIN"
+            print("    Vetoed trades WR   : %.1f%%  -> %s" % (veto_wr, verdict))
+        if stg and sa:
+            tgo_pct = stg["n"] * 100.0 / max(n_all, 1)
+            print("    Tight proxy freq   : %d / %d trades (%.0f%% of scanner output)" % (
+                stg["n"], n_all, tgo_pct))
+            print("    Tight proxy WR     : %.1f%%" % stg["win_rate"])
         print("")

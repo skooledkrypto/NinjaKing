@@ -1,0 +1,369 @@
+{
+  "generated": "2026-06-23 09:29:00",
+  "n_candidates": 904,
+  "is_months": 11.09,
+  "oos_months": 4.84,
+  "incidence": {
+    "BUCKET_0_25": {
+      "n": 488,
+      "pct": 53.982300884955755
+    },
+    "BUCKET_25_40": {
+      "n": 185,
+      "pct": 20.464601769911503
+    },
+    "BUCKET_40_60": {
+      "n": 107,
+      "pct": 11.836283185840708
+    },
+    "BUCKET_60_PLUS": {
+      "n": 63,
+      "pct": 6.969026548672566
+    },
+    "BREAKDOWN": {
+      "n": 61,
+      "pct": 6.747787610619469
+    }
+  },
+  "outcome_by_bucket_stale": {
+    "BUCKET_0_25": {
+      "n_trades": 306,
+      "trades_per_month": 19.213907555491804,
+      "win_rate": 40.19607843137255,
+      "pf": 0.9584483291858614,
+      "avg_r": -0.032578431372549,
+      "total_pnl": -1690.1299999999997,
+      "max_loss_streak": 13,
+      "worst_3mo": -3575.2,
+      "best_3mo": 3823.0199999999995,
+      "max_dd": 7592.849999999999
+    },
+    "BUCKET_25_40": {
+      "n_trades": 13,
+      "trades_per_month": 0.8162771183705669,
+      "win_rate": 30.76923076923077,
+      "pf": 0.6119486240631615,
+      "avg_r": -0.2562307692307692,
+      "total_pnl": -813.93,
+      "max_loss_streak": 4,
+      "worst_3mo": -714.3,
+      "best_3mo": 721.05,
+      "max_dd": 1147.7099999999998
+    },
+    "BUCKET_40_60": {
+      "n_trades": 0,
+      "trades_per_month": 0.0,
+      "win_rate": 0.0,
+      "pf": 0.0,
+      "avg_r": 0.0,
+      "total_pnl": 0.0,
+      "max_loss_streak": 0,
+      "worst_3mo": 0.0,
+      "best_3mo": 0.0,
+      "max_dd": 0.0
+    },
+    "BUCKET_60_PLUS": {
+      "n_trades": 0,
+      "trades_per_month": 0.0,
+      "win_rate": 0.0,
+      "pf": 0.0,
+      "avg_r": 0.0,
+      "total_pnl": 0.0,
+      "max_loss_streak": 0,
+      "worst_3mo": 0.0,
+      "best_3mo": 0.0,
+      "max_dd": 0.0
+    },
+    "BREAKDOWN": {
+      "n_trades": 23,
+      "trades_per_month": 1.4441825940402337,
+      "win_rate": 26.08695652173913,
+      "pf": 0.4825599967026286,
+      "avg_r": -0.3779130434782609,
+      "total_pnl": -2008.64,
+      "max_loss_streak": 10,
+      "worst_3mo": -1147.6000000000001,
+      "best_3mo": 497.3199999999997,
+      "max_dd": 2483.32
+    }
+  },
+  "outcome_by_bucket_fvg": {
+    "BUCKET_0_25": {
+      "n_trades": 350,
+      "trades_per_month": 21.97669164843834,
+      "win_rate": 50.285714285714285,
+      "pf": 1.446073292288887,
+      "avg_r": 0.19719714285714288,
+      "total_pnl": 13692.300000000001,
+      "max_loss_streak": 8,
+      "worst_3mo": -3179.0499999999997,
+      "best_3mo": 6475.120000000001,
+      "max_dd": 3729.5499999999975
+    },
+    "BUCKET_25_40": {
+      "n_trades": 102,
+      "trades_per_month": 6.4046358518306015,
+      "win_rate": 50.0,
+      "pf": 1.5690065238150486,
+      "avg_r": 0.1941372549019608,
+      "total_pnl": 5100.62,
+      "max_loss_streak": 5,
+      "worst_3mo": 90.75999999999999,
+      "best_3mo": 1725.74,
+      "max_dd": 1492.4599999999998
+    },
+    "BUCKET_40_60": {
+      "n_trades": 41,
+      "trades_per_month": 2.574412450245634,
+      "win_rate": 43.90243902439025,
+      "pf": 1.088300706590988,
+      "avg_r": 0.0402439024390244,
+      "total_pnl": 381.15,
+      "max_loss_streak": 9,
+      "worst_3mo": -2099.77,
+      "best_3mo": 2367.9700000000003,
+      "max_dd": 3008.1700000000005
+    },
+    "BUCKET_60_PLUS": {
+      "n_trades": 19,
+      "trades_per_month": 1.193020403772367,
+      "win_rate": 52.63157894736842,
+      "pf": 1.827450448004344,
+      "avg_r": 0.26194736842105265,
+      "total_pnl": 1219.0,
+      "max_loss_streak": 4,
+      "worst_3mo": -609.5,
+      "best_3mo": 1829.85,
+      "max_dd": 875.7700000000002
+    },
+    "BREAKDOWN": {
+      "n_trades": 2,
+      "trades_per_month": 0.12558109513393337,
+      "win_rate": 0.0,
+      "pf": 0.0,
+      "avg_r": -1.0265,
+      "total_pnl": -445.08,
+      "max_loss_streak": 2,
+      "worst_3mo": -445.08,
+      "best_3mo": -445.08,
+      "max_dd": 445.08
+    }
+  },
+  "variant_results": {
+    "current": {
+      "is": {
+        "n_trades": 237,
+        "trades_per_month": 21.376585486463092,
+        "win_rate": 47.257383966244724,
+        "pf": 1.365431481100492,
+        "avg_r": 0.12218987341772151,
+        "total_pnl": 7815.41,
+        "max_loss_streak": 8,
+        "worst_3mo": -2792.1,
+        "best_3mo": 6275.96,
+        "max_dd": 3483.5399999999972
+      },
+      "oos": {
+        "n_trades": 113,
+        "trades_per_month": 23.351608563268584,
+        "win_rate": 56.63716814159292,
+        "pf": 1.6313547577559147,
+        "avg_r": 0.3545132743362832,
+        "total_pnl": 5876.89,
+        "max_loss_streak": 8,
+        "worst_3mo": 1530.13,
+        "best_3mo": 6475.12,
+        "max_dd": 1613.6400000000003
+      }
+    },
+    "loose": {
+      "is": {
+        "n_trades": 245,
+        "trades_per_month": 22.098157992335267,
+        "win_rate": 46.93877551020408,
+        "pf": 1.3365393395491258,
+        "avg_r": 0.11532244897959185,
+        "total_pnl": 7592.24,
+        "max_loss_streak": 8,
+        "worst_3mo": -2397.9900000000002,
+        "best_3mo": 5804.599999999999,
+        "max_dd": 3308.5599999999977
+      },
+      "oos": {
+        "n_trades": 118,
+        "trades_per_month": 24.384865579342414,
+        "win_rate": 55.08474576271186,
+        "pf": 1.5165808000062544,
+        "avg_r": 0.3172372881355932,
+        "total_pnl": 5286.13,
+        "max_loss_streak": 9,
+        "worst_3mo": 1530.13,
+        "best_3mo": 6116.26,
+        "max_dd": 1822.16
+      }
+    },
+    "atr_scaled": {
+      "is": {
+        "n_trades": 242,
+        "trades_per_month": 21.827568302633203,
+        "win_rate": 47.107438016528924,
+        "pf": 1.3497606412587673,
+        "avg_r": 0.11913223140495868,
+        "total_pnl": 7728.5,
+        "max_loss_streak": 8,
+        "worst_3mo": -2397.9900000000002,
+        "best_3mo": 6037.879999999999,
+        "max_dd": 3308.5599999999977
+      },
+      "oos": {
+        "n_trades": 117,
+        "trades_per_month": 24.178214176127646,
+        "win_rate": 55.55555555555556,
+        "pf": 1.551374429944959,
+        "avg_r": 0.3287094017094017,
+        "total_pnl": 5515.63,
+        "max_loss_streak": 8,
+        "worst_3mo": 1530.13,
+        "best_3mo": 6345.76,
+        "max_dd": 1613.6400000000003
+      }
+    },
+    "sweep_25": {
+      "is": {
+        "n_trades": 237,
+        "trades_per_month": 21.376585486463092,
+        "win_rate": 47.257383966244724,
+        "pf": 1.365431481100492,
+        "avg_r": 0.12218987341772151,
+        "total_pnl": 7815.41,
+        "max_loss_streak": 8,
+        "worst_3mo": -2792.1,
+        "best_3mo": 6275.96,
+        "max_dd": 3483.5399999999972
+      },
+      "oos": {
+        "n_trades": 113,
+        "trades_per_month": 23.351608563268584,
+        "win_rate": 56.63716814159292,
+        "pf": 1.6313547577559147,
+        "avg_r": 0.3545132743362832,
+        "total_pnl": 5876.89,
+        "max_loss_streak": 8,
+        "worst_3mo": 1530.13,
+        "best_3mo": 6475.12,
+        "max_dd": 1613.6400000000003
+      }
+    },
+    "sweep_30": {
+      "is": {
+        "n_trades": 244,
+        "trades_per_month": 22.007961429101243,
+        "win_rate": 47.131147540983605,
+        "pf": 1.3510888657872098,
+        "avg_r": 0.11999180327868854,
+        "total_pnl": 7835.18,
+        "max_loss_streak": 8,
+        "worst_3mo": -2397.9900000000002,
+        "best_3mo": 5804.599999999999,
+        "max_dd": 3308.5599999999977
+      },
+      "oos": {
+        "n_trades": 118,
+        "trades_per_month": 24.384865579342414,
+        "win_rate": 55.08474576271186,
+        "pf": 1.5165808000062544,
+        "avg_r": 0.3172372881355932,
+        "total_pnl": 5286.13,
+        "max_loss_streak": 9,
+        "worst_3mo": 1530.13,
+        "best_3mo": 6116.26,
+        "max_dd": 1822.16
+      }
+    },
+    "sweep_35": {
+      "is": {
+        "n_trades": 245,
+        "trades_per_month": 22.098157992335267,
+        "win_rate": 46.93877551020408,
+        "pf": 1.3365393395491258,
+        "avg_r": 0.11532244897959185,
+        "total_pnl": 7592.24,
+        "max_loss_streak": 8,
+        "worst_3mo": -2397.9900000000002,
+        "best_3mo": 5804.599999999999,
+        "max_dd": 3308.5599999999977
+      },
+      "oos": {
+        "n_trades": 118,
+        "trades_per_month": 24.384865579342414,
+        "win_rate": 55.08474576271186,
+        "pf": 1.5165808000062544,
+        "avg_r": 0.3172372881355932,
+        "total_pnl": 5286.13,
+        "max_loss_streak": 9,
+        "worst_3mo": 1530.13,
+        "best_3mo": 6116.26,
+        "max_dd": 1822.16
+      }
+    },
+    "sweep_40": {
+      "is": {
+        "n_trades": 245,
+        "trades_per_month": 22.098157992335267,
+        "win_rate": 46.93877551020408,
+        "pf": 1.3365393395491258,
+        "avg_r": 0.11532244897959185,
+        "total_pnl": 7592.24,
+        "max_loss_streak": 8,
+        "worst_3mo": -2397.9900000000002,
+        "best_3mo": 5804.599999999999,
+        "max_dd": 3308.5599999999977
+      },
+      "oos": {
+        "n_trades": 118,
+        "trades_per_month": 24.384865579342414,
+        "win_rate": 55.08474576271186,
+        "pf": 1.5165808000062544,
+        "avg_r": 0.3172372881355932,
+        "total_pnl": 5286.13,
+        "max_loss_streak": 9,
+        "worst_3mo": 1530.13,
+        "best_3mo": 6116.26,
+        "max_dd": 1822.16
+      }
+    },
+    "sweep_50": {
+      "is": {
+        "n_trades": 245,
+        "trades_per_month": 22.098157992335267,
+        "win_rate": 46.93877551020408,
+        "pf": 1.3365393395491258,
+        "avg_r": 0.11532244897959185,
+        "total_pnl": 7592.24,
+        "max_loss_streak": 8,
+        "worst_3mo": -2397.9900000000002,
+        "best_3mo": 5804.599999999999,
+        "max_dd": 3308.5599999999977
+      },
+      "oos": {
+        "n_trades": 118,
+        "trades_per_month": 24.384865579342414,
+        "win_rate": 55.08474576271186,
+        "pf": 1.5165808000062544,
+        "avg_r": 0.3172372881355932,
+        "total_pnl": 5286.13,
+        "max_loss_streak": 9,
+        "worst_3mo": 1530.13,
+        "best_3mo": 6116.26,
+        "max_dd": 1822.16
+      }
+    }
+  },
+  "cost_assumptions": {
+    "slippage_pts": 1.5,
+    "spread_pts": 0.25,
+    "commission_rt": 1.4,
+    "tp1_R": 1.5,
+    "max_contracts": 5
+  }
+}

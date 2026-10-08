@@ -1,0 +1,33 @@
+C:\Users\conno\NinjaKing\data\databento_futures.py:87: BentoWarning: The streaming request contained one or more days which have reduced quality: 2024-09-18 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:87: BentoWarning: The streaming request contained one or more days which have reduced quality: 2025-09-17 (degraded), 2025-09-24 (degraded), 2025-11-28 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:87: BentoWarning: The streaming request contained one or more days which have reduced quality: 2026-01-31 (degraded), 2026-03-15 (degraded), 2026-03-16 (degraded)... See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:87: BentoWarning: The streaming request contained one or more days which have reduced quality: 2026-05-24 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:87: BentoWarning: The streaming request contained one or more days which have reduced quality: 2024-09-18 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:87: BentoWarning: The streaming request contained one or more days which have reduced quality: 2025-09-17 (degraded), 2025-09-24 (degraded), 2025-11-28 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:87: BentoWarning: The streaming request contained one or more days which have reduced quality: 2026-01-31 (degraded), 2026-03-15 (degraded), 2026-03-16 (degraded)... See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:87: BentoWarning: The streaming request contained one or more days which have reduced quality: 2026-05-24 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:87: BentoWarning: The streaming request contained one or more days which have reduced quality: 2024-09-18 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:87: BentoWarning: The streaming request contained one or more days which have reduced quality: 2025-09-17 (degraded), 2025-09-24 (degraded), 2025-11-28 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:87: BentoWarning: The streaming request contained one or more days which have reduced quality: 2026-01-31 (degraded), 2026-03-15 (degraded), 2026-03-16 (degraded)... See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+C:\Users\conno\NinjaKing\data\databento_futures.py:87: BentoWarning: The streaming request contained one or more days which have reduced quality: 2026-05-24 (degraded). See: https://databento.com/docs/api-reference-historical/metadata/metadata-get-dataset-condition
+  data = client.timeseries.get_range(
+Databento ledger: spent $40.53 / budget $100.00 (remaining $59.47)
+  pulling GC (est $3.23, remaining after = $56.24)...
+  GC    M5=178298 H1=14908 H4=3948 span=('2024-01-01', '2026-07-09')
+  pulling SI (est $3.12, remaining after = $53.11)...
+  SI    M5=177366 H1=14894 H4=3947 span=('2024-01-01', '2026-07-09')
+  pulling HG (est $3.08, remaining after = $50.03)...
+  HG    M5=178392 H1=14911 H4=3948 span=('2024-01-01', '2026-07-09')
+
+Databento ledger now: spent $49.97 / budget $100.00 (remaining $50.03)

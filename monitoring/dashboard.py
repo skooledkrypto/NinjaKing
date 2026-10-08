@@ -227,9 +227,22 @@ def _fetch_open_positions():
 
 
 def _fetch_today_trades():
-    return _db_query(
-        "SELECT * FROM trades WHERE date(entry_time) = date('now','localtime') ORDER BY entry_time"
-    )
+    # Exclude PARTIAL_CLOSE leg rows — each trade must appear exactly once.
+    # total_pnl adds TP leg dollars so win/loss classification uses the true result.
+    return _db_query("""
+        SELECT t.*,
+               COALESCE(t.pnl_dollars, 0.0) + COALESCE(p.tp_pnl, 0.0) AS total_pnl
+          FROM trades t
+          LEFT JOIN (
+                SELECT parent_trade_id, SUM(pnl_dollars) AS tp_pnl
+                  FROM trades
+                 WHERE status = 'PARTIAL_CLOSE' AND pnl_dollars IS NOT NULL
+                 GROUP BY parent_trade_id
+          ) p ON p.parent_trade_id = t.trade_id
+         WHERE date(t.entry_time) = date('now','localtime')
+           AND t.status != 'PARTIAL_CLOSE'
+         ORDER BY t.entry_time
+    """)
 
 
 def _fetch_signal_activity():
@@ -246,16 +259,23 @@ def _fetch_signal_activity():
 
 
 def _fetch_session_pnl():
+    # cnt: parent trades only (FULL/legacy CLOSED rows, not PARTIAL_CLOSE legs)
+    # pnl: all legs summed (CLOSED + PARTIAL_CLOSE) for true session P&L
     rows = _db_query(
-        """SELECT session, COUNT(*) as cnt, SUM(pnl_dollars) as pnl
+        """SELECT session,
+                  SUM(CASE WHEN status = 'CLOSED'
+                                AND (leg_type = 'FULL' OR leg_type IS NULL)
+                           THEN 1 ELSE 0 END) AS cnt,
+                  SUM(pnl_dollars) AS pnl
              FROM trades
             WHERE date(entry_time) = date('now','localtime')
-              AND status = 'CLOSED'
+              AND status IN ('CLOSED', 'PARTIAL_CLOSE')
+              AND pnl_dollars IS NOT NULL
             GROUP BY session"""
     )
     result = {}
     for r in rows:
-        result[r["session"]] = {"cnt": r["cnt"], "pnl": r["pnl"] or 0.0}
+        result[r["session"]] = {"cnt": r["cnt"] or 0, "pnl": r["pnl"] or 0.0}
     return result
 
 
@@ -665,23 +685,28 @@ def _build_performance(trades_today, sig_activity, sess_pnl):
     """TODAY — performance + signals + sessions in 4 rows."""
     t = _section("TODAY")
 
-    wins    = [tr for tr in trades_today if float(tr.get("pnl_dollars") or 0) > 0]
-    losses  = [tr for tr in trades_today if float(tr.get("pnl_dollars") or 0) < 0]
+    def _tpnl(tr):
+        """True trade P&L: total_pnl (all legs) if present, else pnl_dollars."""
+        tp = tr.get("total_pnl")
+        return float(tp if tp is not None else (tr.get("pnl_dollars") or 0))
+
+    wins    = [tr for tr in trades_today if _tpnl(tr) > 0]
+    losses  = [tr for tr in trades_today if _tpnl(tr) < 0]
     total   = len(trades_today)
     wl_r    = float(len(wins)) / total * 100 if total > 0 else 0
-    tot_pnl = sum(float(tr.get("pnl_dollars") or 0) for tr in trades_today)
-    tot_r   = sum(float(tr.get("pnl_r")       or 0) for tr in trades_today)
-    pnls    = [float(tr.get("pnl_dollars") or 0) for tr in trades_today]
+    tot_pnl = sum(_tpnl(tr) for tr in trades_today)
+    tot_r   = sum(float(tr.get("pnl_r") or 0) for tr in trades_today)
+    pnls    = [_tpnl(tr) for tr in trades_today]
     best    = max(pnls, default=None)
     worst   = min(pnls, default=None)
-    w_pnls  = [float(tr.get("pnl_dollars") or 0) for tr in wins]
-    l_pnls  = [float(tr.get("pnl_dollars") or 0) for tr in losses]
+    w_pnls  = [_tpnl(tr) for tr in wins]
+    l_pnls  = [_tpnl(tr) for tr in losses]
     pf      = (sum(w_pnls) / abs(sum(l_pnls))) if l_pnls and sum(l_pnls) != 0 else None
 
     # Consecutive losses from tail of today's trades
     consec = 0
     for tr in reversed(trades_today):
-        if float(tr.get("pnl_dollars") or 0) < 0:
+        if _tpnl(tr) < 0:
             consec += 1
         else:
             break

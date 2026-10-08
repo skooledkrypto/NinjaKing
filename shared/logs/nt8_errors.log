@@ -1,0 +1,2 @@
+[2026-07-01 07:19:54] WriteHeartbeat[MNQ]: The process cannot access the file 'C:\Users\conno\NinjaKing\shared\signals\strategy_heartbeat_MNQ.txt' because it is being used by another process.
+[2026-08-19 13:22:45] WriteStateFile[MES]: The process cannot access the file 'C:\Users\conno\NinjaKing\shared\account\state_MES.txt' because it is being used by another process.

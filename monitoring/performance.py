@@ -20,17 +20,40 @@ def _get_conn(db_path):
     return conn
 
 
+def _trade_pnl(t):
+    """True total P&L for a trade: includes TP partial-leg dollars if present."""
+    tp = t.get("total_pnl")
+    if tp is not None:
+        return float(tp)
+    return float(t.get("pnl_dollars") or 0)
+
+
+_CLOSED_TRADES_SQL = """
+    SELECT t.*,
+           COALESCE(t.pnl_dollars, 0.0) + COALESCE(p.tp_pnl, 0.0) AS total_pnl,
+           COALESCE(p.tp_legs, '')                                   AS tp_legs
+      FROM trades t
+      LEFT JOIN (
+            SELECT parent_trade_id,
+                   SUM(pnl_dollars)            AS tp_pnl,
+                   GROUP_CONCAT(leg_type, '+') AS tp_legs
+              FROM trades
+             WHERE status = 'PARTIAL_CLOSE'
+               AND pnl_dollars IS NOT NULL
+             GROUP BY parent_trade_id
+      ) p ON p.parent_trade_id = t.trade_id
+     WHERE t.status = 'CLOSED'
+       AND t.prop_firm = 'TradeDay'
+       AND (t.leg_type = 'FULL' OR t.leg_type IS NULL)
+"""
+
+
 def get_all_closed_trades(db_path):
-    """Return all closed trades from the trades table."""
+    """Return all closed parent trades, each with total_pnl across all legs."""
     try:
         conn = _get_conn(db_path)
         c    = conn.cursor()
-        c.execute("""
-            SELECT * FROM trades
-             WHERE status = 'CLOSED'
-               AND prop_firm = 'TradeDay'
-             ORDER BY entry_time ASC
-        """)
+        c.execute(_CLOSED_TRADES_SQL + " ORDER BY t.entry_time ASC")
         rows = [dict(r) for r in c.fetchall()]
         conn.close()
         return rows
@@ -40,18 +63,15 @@ def get_all_closed_trades(db_path):
 
 
 def get_today_trades(db_path):
-    """Return today's closed trades."""
+    """Return today's closed parent trades, each with total_pnl across all legs."""
     today = datetime.now(pytz.utc).astimezone(EASTERN).strftime("%Y-%m-%d")
     try:
         conn = _get_conn(db_path)
         c    = conn.cursor()
-        c.execute("""
-            SELECT * FROM trades
-             WHERE status = 'CLOSED'
-               AND prop_firm = 'TradeDay'
-               AND entry_time LIKE ?
-             ORDER BY entry_time ASC
-        """, ("%s%%" % today,))
+        c.execute(
+            _CLOSED_TRADES_SQL + " AND t.entry_time LIKE ? ORDER BY t.entry_time ASC",
+            ("%s%%" % today,),
+        )
         rows = [dict(r) for r in c.fetchall()]
         conn.close()
         return rows
@@ -61,9 +81,9 @@ def get_today_trades(db_path):
 
 
 def _win_rate(trades):
-    """Win rate W/(W+L) -- breakevens excluded per prop firm convention."""
-    wins   = sum(1 for t in trades if (t.get("pnl_dollars") or 0) > 0)
-    losses = sum(1 for t in trades if (t.get("pnl_dollars") or 0) < 0)
+    """Win rate W/(W+L) — uses true total P&L; breakevens excluded."""
+    wins   = sum(1 for t in trades if _trade_pnl(t) > 0)
+    losses = sum(1 for t in trades if _trade_pnl(t) < 0)
     total  = wins + losses
     if total == 0:
         return 0.0, wins, losses, 0
@@ -73,6 +93,7 @@ def _win_rate(trades):
 def compute_summary(trades):
     """
     Compute performance summary dict from a list of closed trade dicts.
+    Uses total_pnl (all legs) for dollar totals and win/loss classification.
     """
     if not trades:
         return {
@@ -83,25 +104,24 @@ def compute_summary(trades):
             "filtered": 0,
         }
 
-    wins_list   = [t for t in trades if (t.get("pnl_dollars") or 0) > 0]
-    losses_list = [t for t in trades if (t.get("pnl_dollars") or 0) < 0]
-    bes_list    = [t for t in trades if (t.get("pnl_dollars") or 0) == 0]
+    wins_list   = [t for t in trades if _trade_pnl(t) > 0]
+    losses_list = [t for t in trades if _trade_pnl(t) < 0]
+    bes_list    = [t for t in trades if _trade_pnl(t) == 0]
 
     win_rate_pct, wins, losses, total = _win_rate(trades)
-    total_r     = sum(t.get("pnl_r") or 0 for t in trades)
-    total_pnl   = sum(t.get("pnl_dollars") or 0 for t in trades)
-    avg_win_r   = (sum(t.get("pnl_r") or 0 for t in wins_list) / len(wins_list)) if wins_list else 0
-    avg_loss_r  = (sum(t.get("pnl_r") or 0 for t in losses_list) / len(losses_list)) if losses_list else 0
+    total_r    = sum(t.get("pnl_r") or 0 for t in trades)
+    total_pnl  = sum(_trade_pnl(t)        for t in trades)
+    avg_win_r  = (sum(t.get("pnl_r") or 0 for t in wins_list)   / len(wins_list))   if wins_list   else 0
+    avg_loss_r = (sum(t.get("pnl_r") or 0 for t in losses_list) / len(losses_list)) if losses_list else 0
 
-    gross_win   = sum(t.get("pnl_dollars") or 0 for t in wins_list)
-    gross_loss  = abs(sum(t.get("pnl_dollars") or 0 for t in losses_list))
-    pf          = gross_win / gross_loss if gross_loss > 0 else (9999.0 if gross_win > 0 else 0.0)
+    gross_win  = sum(_trade_pnl(t) for t in wins_list)
+    gross_loss = abs(sum(_trade_pnl(t) for t in losses_list))
+    pf         = gross_win / gross_loss if gross_loss > 0 else (9999.0 if gross_win > 0 else 0.0)
 
-    # Max consecutive losses
-    max_consec  = 0
-    current     = 0
+    max_consec = 0
+    current    = 0
     for t in trades:
-        if (t.get("pnl_dollars") or 0) < 0:
+        if _trade_pnl(t) < 0:
             current += 1
             max_consec = max(max_consec, current)
         else:

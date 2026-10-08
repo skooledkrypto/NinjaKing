@@ -1,0 +1,9 @@
+﻿balance=53336.24
+equity=53336.24
+unrealized_pnl=0.00
+daily_pnl=3336.24
+starting_balance=50000.00
+eod_dd_floor=51683.66
+open_positions=0
+session_date=2026-08-21
+updated_at=2026-08-21 11:12:09

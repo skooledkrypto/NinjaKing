@@ -334,3 +334,22 @@ def get_technical_context(df_h4, df_m5, session_start=None):
         log.error("get_technical_context (h4 section): %s", str(e))
 
     return context
+
+
+def get_directional_ema_aligned(tech_context, bias):
+    """
+    Direction-aware EMA alignment.
+    Returns True only when EMAs are stacked in the same direction as bias:
+      BULLISH: price > EMA20 > EMA50
+      BEARISH: price < EMA20 < EMA50
+    The existing ema_aligned in tech_context is direction-agnostic (True for
+    either stack direction) and must NOT be used for bias confirmation.
+    """
+    ema20 = tech_context.get("ema20_h4", 0.0)
+    ema50 = tech_context.get("ema50_h4", 0.0)
+    price = tech_context.get("current_price", 0.0)
+    if bias == "BULLISH":
+        return ema50 > 0 and price > ema20 > ema50
+    if bias == "BEARISH":
+        return ema50 > 0 and price < ema20 < ema50
+    return False

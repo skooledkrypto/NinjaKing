@@ -1,0 +1,76 @@
+
+==================================================================
+  N I N J A K I N G  --  Post-Session Digest  --  2026-07-01
+  Generated: 2026-07-01 10:55:50 EDT
+==================================================================
+
+================================================================
+  SLIPPAGE                              (intended vs actual fill)
+================================================================
+  No fills today — slippage N/A
+
+================================================================
+  TRUE EXECUTION COUNTS                                (funnel)
+================================================================
+  A+ setups scored (>= threshold)  : 31
+  AI called (unique setups)         : 1
+  AI NO_GO                          : 1
+    - cached NO_GO (same setup)     : 27
+    - timing cooldown holdoff       : 0
+  AI GO                             : 0
+  LOST GOs (GO -> execution fail)   : 0
+  Signals written to bridge         : 0
+  FILLS CONFIRMED by NT8            : 0
+  >> ZERO FILLS -- all A+ setups blocked before bridge write
+
+  A+ Setups (from scan log):
+  Time ET  Session  Inst  Dir   Score  AI       Conf    Stage
+  ---------------------------------------------------------------------------
+  04:30:03 LONDON   MNQ   SHORT 90     NO_GO    72      AI_NOGO
+
+================================================================
+  PER-TRADE RESULT
+================================================================
+  No closed trades on 2026-07-01
+
+================================================================
+  BALANCE RECONCILIATION
+================================================================
+  Balance source       : account_state DB  (written by MFFUCompliance)
+  Prior session        : 2026-06-30  balance=$49,887.05
+  Today (2026-07-01)  : balance=$49,887.05  daily_pnl=+0.00
+  Balance delta        : +0.00
+  Fills logged (trades DB)  : 0 trade(s)  P&L sum=+0.00 (all legs)
+  Fills logged (NT8 bridge) : 0
+
+  Reconciliation       : OK -- balance delta matches fills P&L
+
+================================================================
+  EVAL HEALTH                         (TradeDay $50k FastPass)
+================================================================
+  Balance              : $49,887.05
+  DD floor (config)    : $48,000.00  (cushion: +1887.05)
+  EOD trailing floor   : $48,000.00  (ratchets up with balance)
+  Daily P&L            : +0.00
+  Daily kill headroom  : 800.00 before $800 stop
+  Eval P&L (total)     : +0.00  (0.0% of $3,000.00 target)
+  Days traded          : 1 / 3 required
+  Consistency          : 0.0% of eval P&L from one day (max 45%)
+
+================================================================
+  OVERNIGHT INTEGRITY
+================================================================
+  Heartbeat MNQ   : OK       -- 22s ago
+  Heartbeat MES   : STALE    -- 762866s old  *** CHECK NT8 ***
+  OnBarUpdate MNQ : OK       -- 2s ago
+  OnBarUpdate MES : STALE    -- 762950s old (timer also stale -- strategy disabled)
+  NT8 MNQ  pos    : FLAT   (contracts=0   as of 2026-07-01 07:55:49)
+  NT8 MES  pos    : FLAT   (contracts=0   as of 2026-06-22 12:00:00)
+  Flatten requested  : 2026-06-24 01:43:45
+  Restricted event   : EIA    @ 10:30 ET  
+  Scan errors        : none
+  NT8 errors         : 1 logged this session  *** CHECK NT8 ***
+    [2026-07-01 07:19:54] WriteHeartbeat[MNQ]: The process cannot access the file 'C:\Users\conno\NinjaKing\shared\signals\strategy_heartbeat_MNQ.txt' because it is being used by another process.
+  Notable scan stages: AI_NOGO=1  AI_NOGO_CACHED=27  NO_SETUP=1643  RESTRICTED_EVENT=180  STALE_FVG=30
+
+  [end of digest]

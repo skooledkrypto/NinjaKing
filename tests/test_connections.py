@@ -421,6 +421,148 @@ def run_all_tests():
     except Exception as e:
         check("MES bridge tests", False, str(e))
 
+    # ------------------------------------------------------------------
+    # TEST 10 -- NT8 Strategy Heartbeat
+    # ------------------------------------------------------------------
+    section("TEST 10 -- NT8 Strategy Heartbeat")
+
+    try:
+        import time as _time
+        from config import BASE_DIR as _BASE_DIR
+
+        sig_dir         = os.path.join(_BASE_DIR, "shared", "signals")
+        stale_threshold = 120  # seconds
+
+        legacy_path    = os.path.join(sig_dir, "strategy_heartbeat.txt")
+        legacy_age     = None
+        legacy_content = ""
+        if os.path.exists(legacy_path):
+            legacy_age = _time.time() - os.path.getmtime(legacy_path)
+            try:
+                legacy_content = open(legacy_path).read().strip()
+            except Exception:
+                pass
+
+        for inst in ("MNQ", "MES"):
+            per_inst_path = os.path.join(sig_dir, "strategy_heartbeat_%s.txt" % inst)
+
+            if os.path.exists(per_inst_path):
+                age = _time.time() - os.path.getmtime(per_inst_path)
+                try:
+                    content = open(per_inst_path).read().strip()
+                except Exception:
+                    content = "(unreadable)"
+                check(
+                    "NT8 heartbeat %s (per-instrument file)" % inst,
+                    age <= stale_threshold,
+                    "age=%.0fs content=%s" % (age, content)
+                )
+            elif legacy_age is not None and legacy_age <= stale_threshold:
+                if inst in legacy_content:
+                    check(
+                        "NT8 heartbeat %s (legacy file -- recompile NT8 strategy)" % inst,
+                        True,
+                        "age=%.0fs content=%s" % (legacy_age, legacy_content)
+                    )
+                else:
+                    shown = legacy_content.split("|")[-1] if "|" in legacy_content else "?"
+                    check(
+                        "NT8 heartbeat %s (legacy file -- recompile NT8 strategy)" % inst,
+                        False,
+                        "legacy file is fresh but shows %s only -- enable NinjaKingStrategy on %s M5 chart" % (shown, inst)
+                    )
+            else:
+                stale_note = "(legacy %.0fs stale)" % legacy_age if legacy_age is not None else "(no legacy file)"
+                check(
+                    "NT8 heartbeat %s" % inst,
+                    False,
+                    "No fresh heartbeat found %s -- enable NinjaKingStrategy on %s M5 chart in NT8" % (stale_note, inst)
+                )
+
+    except Exception as e:
+        check("NT8 strategy heartbeat", False, str(e))
+
+    # ------------------------------------------------------------------
+    # TEST 11 -- Restricted Events (TradeDay compliance gate)
+    # ------------------------------------------------------------------
+    section("TEST 11 -- Restricted Events (TradeDay compliance)")
+
+    try:
+        from datetime import datetime as _dt
+        import pytz as _pytz
+        _ET = _pytz.timezone("America/New_York")
+
+        from data.restricted_events import (
+            is_restricted_blackout, get_approaching_event, write_flatten_request
+        )
+        from config import RESTRICTED_EVENTS, RESTRICTED_EVENT_BUFFER_MINUTES
+
+        check(
+            "RESTRICTED_EVENTS list defined in config",
+            isinstance(RESTRICTED_EVENTS, list) and len(RESTRICTED_EVENTS) > 0,
+            "entries=%d" % len(RESTRICTED_EVENTS)
+        )
+        check(
+            "RESTRICTED_EVENT_BUFFER_MINUTES defined in config",
+            isinstance(RESTRICTED_EVENT_BUFFER_MINUTES, int) and RESTRICTED_EVENT_BUFFER_MINUTES > 0,
+            "buffer=%d min" % RESTRICTED_EVENT_BUFFER_MINUTES
+        )
+
+        # Simulate time well away from any event -- should not be blocked
+        _far_future = _ET.localize(_dt(2026, 6, 15, 12, 0))  # Monday noon, no event
+        _blocked, _reason = is_restricted_blackout(_far_future)
+        check(
+            "is_restricted_blackout() returns False when no event nearby",
+            not _blocked,
+            "blocked=%s reason=%r" % (_blocked, _reason)
+        )
+
+        # Simulate time 5 min before FOMC June 17 2:00 PM ET -- should be blocked
+        _before_fomc = _ET.localize(_dt(2026, 6, 17, 13, 55))  # 5 min before 14:00 ET
+        _blocked2, _reason2 = is_restricted_blackout(_before_fomc)
+        check(
+            "is_restricted_blackout() returns True 5 min before FOMC",
+            _blocked2,
+            "blocked=%s reason=%r" % (_blocked2, _reason2)
+        )
+
+        # Simulate time 5 min after FOMC -- should still be blocked (post-event buffer)
+        _after_fomc = _ET.localize(_dt(2026, 6, 17, 14, 5))
+        _blocked3, _reason3 = is_restricted_blackout(_after_fomc)
+        check(
+            "is_restricted_blackout() returns True 5 min after FOMC",
+            _blocked3,
+            "blocked=%s reason=%r" % (_blocked3, _reason3)
+        )
+
+        # Simulate approaching event -- get_approaching_event should return result
+        _approaching = _ET.localize(_dt(2026, 6, 17, 13, 50))  # 10 min before FOMC at 14:00 ET
+        _app = get_approaching_event(_approaching)
+        check(
+            "get_approaching_event() returns event when 10 min away",
+            _app is not None and _app[0] == "FOMC",
+            "result=%s" % (str(_app[:2]) if _app else None)
+        )
+
+        # Simulate time 20 min before event -- get_approaching_event should return None
+        _not_yet = _ET.localize(_dt(2026, 6, 17, 13, 39))  # 21 min before 14:00 ET (outside buffer)
+        _app2 = get_approaching_event(_not_yet)
+        check(
+            "get_approaching_event() returns None when >15 min away",
+            _app2 is None,
+            "result=%s" % _app2
+        )
+
+        # write_flatten_request() should not raise
+        try:
+            write_flatten_request()
+            check("write_flatten_request() executes without error", True)
+        except Exception as _wfe:
+            check("write_flatten_request() executes without error", False, str(_wfe))
+
+    except Exception as e:
+        check("restricted_events tests", False, str(e))
+
     # ----------------------------------------------------------
     # SUMMARY
     # ----------------------------------------------------------

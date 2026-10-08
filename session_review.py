@@ -175,7 +175,7 @@ try:
     cur  = conn.cursor()
     cur.execute("SELECT COUNT(*) FROM signals")
     print(f"  Signals logged: {cur.fetchone()[0]}")
-    cur.execute("SELECT COUNT(*) FROM trades")
+    cur.execute("SELECT COUNT(*) FROM trades WHERE status != 'PARTIAL_CLOSE'")
     print(f"  Trades logged:  {cur.fetchone()[0]}")
     conn.close()
 except Exception as e:

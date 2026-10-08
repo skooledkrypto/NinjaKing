@@ -182,6 +182,15 @@ class MFFUCompliance:
         # Track which calendar date this instance was created for (midnight reset)
         self._session_date = _today_et()
 
+        # Divergence-warning throttle. check_daily_loss() runs every scan cycle
+        # (~10s per instrument), and when the reconstructed (trade-log) loss and the
+        # REAL (account-feed) loss disagree -- a known position-integrity gap -- the
+        # warning floods the console. Emit it only when the (recon, real) pair
+        # CHANGES or at most once every DIV_WARN_REPEAT_SECS. The kill-switch logic
+        # in check_daily_loss is unchanged; this only de-noises the log.
+        self._div_last_key = None
+        self._div_last_log = 0.0
+
         # ------------------------------------------------------------------
         # GROUND-TRUTH BALANCE GATE (position-integrity fix 2026-07-08)
         # ------------------------------------------------------------------
@@ -322,7 +331,10 @@ class MFFUCompliance:
 
                 self.eval_total_pnl   = row["eval_total_pnl"]
                 self.eval_days_traded = row["eval_days_traded"]
-                self.eod_dd_floor     = row["eod_dd_floor"]
+                # TradeDay rule (support article 103000008855): the trailing DD floor
+                # stops rising once it reaches the STARTING balance. Older builds
+                # ratcheted past it, so clamp any over-ratcheted persisted floor here.
+                self.eod_dd_floor     = min(row["eod_dd_floor"], self.starting_balance)
 
                 # Only restore daily_pnl if the saved row is from today
                 if row["session_date"] == today:
@@ -430,9 +442,10 @@ class MFFUCompliance:
                     self.daily_pnl, self.profitable_days_count, self.min_profitable_days
                 )
 
-            # Ratchet EOD DD floor upward if balance grew
+            # Ratchet EOD DD floor upward if balance grew -- but never above the
+            # starting balance (TradeDay: trailing stops at initial balance)
             current_balance = self.starting_balance + self.eval_total_pnl
-            new_floor = current_balance - self.max_eod_dd
+            new_floor = min(current_balance - self.max_eod_dd, self.starting_balance)
             if new_floor > self.eod_dd_floor:
                 self.eod_dd_floor = new_floor
                 log.info("EOD DD floor ratcheted to %.2f", self.eod_dd_floor)
@@ -488,12 +501,29 @@ class MFFUCompliance:
         real_loss = self._real_daily_loss()
         loss = recon_loss if real_loss is None else max(recon_loss, real_loss)
 
-        if real_loss is not None and abs(real_loss - recon_loss) > 1.0:
-            log.warning(
-                "check_daily_loss: reconstructed loss=$%.2f vs REAL loss=$%.2f "
-                "-- using worst ($%.2f). Divergence means the trade log does not "
-                "match the real account.", recon_loss, real_loss, loss,
-            )
+        # Divergence warning (LOG-ONLY -- the kill switch above already trips on the
+        # WORST of the two, so this never weakens safety). With exit fills journaled
+        # from the real NT8 fill and commissions netted, a FLAT book now reconstructs
+        # to within pennies of the account, so a gap this size means one of:
+        #   (a) an open position's unrealized P&L (expected -- recon is closed-only), or
+        #   (b) a real integrity break (untracked/orphan position -- the 2026-07-06 case
+        #       was thousands). We warn past normal fee/unrealized noise and throttle
+        #       repeats so a persistent gap doesn't flood the console.
+        DIV_WARN_MIN_USD     = 25.0    # below this is fee/marking/small-unrealized noise
+        DIV_WARN_REPEAT_SECS = 300
+        if real_loss is not None and abs(real_loss - recon_loss) > DIV_WARN_MIN_USD:
+            key = (round(recon_loss, 2), round(real_loss, 2))
+            now = time.time()
+            if key != self._div_last_key or (now - self._div_last_log) > DIV_WARN_REPEAT_SECS:
+                log.warning(
+                    "check_daily_loss: reconstructed loss=$%.2f vs REAL loss=$%.2f "
+                    "-- using worst ($%.2f). Expected while a position is OPEN (recon is "
+                    "closed-trades only); if FLAT this flags a trade-log/account mismatch. "
+                    "(repeats suppressed)",
+                    recon_loss, real_loss, loss,
+                )
+                self._div_last_key = key
+                self._div_last_log = now
         return loss < self.daily_loss_hard_stop
 
     def check_eod_drawdown(self):
@@ -695,9 +725,10 @@ class MFFUCompliance:
                 self.daily_pnl, self.eval_days_traded, self.profitable_days_count
             )
 
-        # Update EOD DD floor -- floor moves up when balance increases, never down
+        # Update EOD DD floor -- floor moves up when balance increases, never down,
+        # and never above the starting balance (TradeDay: trailing stops there)
         current_balance = self.starting_balance + self.eval_total_pnl
-        new_floor = current_balance - self.max_eod_dd
+        new_floor = min(current_balance - self.max_eod_dd, self.starting_balance)
         if new_floor > self.eod_dd_floor:
             self.eod_dd_floor = new_floor
             log.info("EOD DD floor updated to %.2f", self.eod_dd_floor)

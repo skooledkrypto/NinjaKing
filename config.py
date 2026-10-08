@@ -25,7 +25,7 @@ PROP_FIRM_MODE   = True   # TradeDay evaluation active -- all compliance rules e
 # --------------------------------------------------------------
 # ACCOUNT
 # --------------------------------------------------------------
-ACCOUNT_BALANCE   = 49887.05  # TradeDay FastPass EOD $50k starting balance
+ACCOUNT_BALANCE   = 50000.00  # TradeDay FastPass EOD $50k starting balance (eval PnL = balance - this, matches TradeDay app)
 INSTRUMENT        = "MNQ"    # Primary instrument (MNQ = Micro E-mini NASDAQ)
 ACCOUNT_CURRENCY  = "USD"
 
@@ -57,7 +57,19 @@ MES_TICK_VALUE   = 1.25   # USD per tick
 # No daily trade count limit -- only MFFU risk rules apply.
 # If 5 A+ setups form and loss headroom allows, take all 5.
 # --------------------------------------------------------------
-RISK_PCT             = 0.005  # 0.5% of account per trade
+# 2026-07-17 DEADLINE POLICY (backtesting/run_pass_deadline.py; Connor chose speed):
+# RESTART policy -- run 0.50% budget now; the per-instrument contract caps in
+# instruments.py act as the risk governor (effective risk ~0.35% on most trades),
+# so bust probability is ~18-20% per attempt, and the policy is: IF THIS ACCOUNT
+# BUSTS, SET RISK_PCT BACK TO 0.0025 for the reset account. Simulated: ~50%
+# funded within 4 months, ~2/3 within 5, terminal-failure only 2-4%.
+# WARNING: 0.0050 is only safe BECAUSE the caps bind. Do NOT raise the
+# per-instrument max_contracts while RISK_PCT is at 0.0050.
+RISK_PCT             = 0.0050  # 0.50% budget (caps make it ~0.35% effective)
+# If a setup's per-contract risk exceeds the RISK_PCT budget but is still small
+# (e.g. SIL ~ $166, MGC wide days ~ $150), allow ONE contract up to this ceiling
+# instead of skipping the trade entirely. 0.35% is inside the pass-sim sweet band.
+MAX_SINGLE_TRADE_RISK_PCT = 0.0035  # absolute per-trade ceiling for the 1-contract allowance
 MAX_TRADES_PER_DAY   = 0      # 0 = unlimited -- only MFFU risk rules limit trading
 MAX_CONTRACTS_MNQ    = 5      # TradeDay FastPass $50k hard cap (5/50 rule -- confirmed)
 MAX_CONTRACTS_NQ     = 3      # MFFU position limit for $50k NQ
@@ -122,7 +134,22 @@ TRADEDAY_MIN_PAYOUT                = 250.0  # Minimum payout request amount
 TRADEDAY_PROFIT_SPLIT              = 0.80   # 80% profit split to trader
 
 # Centralized stop cap -- enforced in risk_manager, signal_writer, and NinjaKingStrategy.cs
-MAX_STOP_POINTS = 40  # Disabled MFFU-specific ATR filter -- TradeDay has no stop band limit
+#
+# The cap is a CORRUPTION guard, not the risk control: per-trade dollar risk is
+# already bounded by RISK_PCT sizing (a wider stop -> fewer contracts, or the
+# trade is skipped if it would round to 0 contracts). The old absolute-points
+# cap (min(40, max(25, ATR*0.6))) was calibrated for MCL's price scale and
+# silently rejected EVERY MYM/MGC sweep (e.g. a normal 118pt MYM stop = 2.65x
+# ATR on a 52,820 instrument got clipped by a 27pt cap). Points are not
+# comparable across instruments, so we cap in ATR multiples instead.
+#
+# The sweep stop is stop_scale (2.0) x structural distance ~= 2.5-3x ATR on a
+# normal setup, so MAX_STOP_ATR_MULT=5.0 leaves headroom for legitimate wide
+# structure while still rejecting corrupt stops from bad-tick data (10x+ ATR).
+MAX_STOP_ATR_MULT = 5.0    # reject stop if stop_distance > ATR * this (primary gate)
+MAX_STOP_PCT      = 0.01   # fallback when ATR unavailable: reject if stop > 1% of entry price
+MAX_STOP_POINTS   = 40     # legacy absolute cap -- retained for callers that still import it
+MAX_DD_FLOOR    = 48000.00  # Minimum account equity floor (trailing drawdown stop)
 MAX_DD_FLOOR    = 48000.00  # Minimum account equity floor (trailing drawdown stop)
 
 # Latency slippage from file-bridge fill path (Python writes → NT8 polls → fills)
@@ -287,6 +314,18 @@ AI_MAX_RETRIES          = 3
 AI_RETRY_DELAY          = 2     # Seconds between retries
 
 # --------------------------------------------------------------
+# AI POSITION MONITOR  (advisory OBSERVER on open positions -- NEVER trades)
+# --------------------------------------------------------------
+# A lightweight Claude call that watches an OPEN position and returns a one-line
+# risk read for the console. It does NOT open/close/modify anything -- NT8 owns
+# every exit, and the settled project decision is that AI does NOT belong on the
+# trigger (memory: adaptive-trader-pivot). This is a second pair of eyes only.
+# Cheapest/fastest tier on purpose: it runs on a timer while a trade is live.
+AI_MONITOR_ENABLED       = True
+AI_MONITOR_MODEL         = "claude-haiku-4-5"   # cheapest/fastest; advisory-only call
+AI_MONITOR_INTERVAL_SECS = 300                  # seconds between observations per open position
+
+# --------------------------------------------------------------
 # GROUND-TRUTH BALANCE GATE  (position-integrity fix 2026-07-08)
 # --------------------------------------------------------------
 # The bot's internal P&L is RECONSTRUCTED from 5-second price samples in
@@ -309,6 +348,21 @@ AI_RETRY_DELAY          = 2     # Seconds between retries
 # (e.g. a controlled Sim test where NinjaKingMonitor is not loaded).
 REQUIRE_GROUND_TRUTH_BALANCE = True   # Block live entries when real balance feed is missing/stale
 GROUND_TRUTH_MAX_AGE_SECS    = 180    # Real-balance feed older than this counts as stale (Monitor writes every 30s)
+
+# --------------------------------------------------------------
+# ML TIERED SIZING (2026-07-31) -- the validated "second opinion" used the RIGHT way:
+# every setup still trades at base size (throughput is what passes evals); setups the
+# per-instrument model rates >= threshold get sized UP, within max_contracts caps.
+# OOS evidence (MCL): AUC 0.560, tier p>=0.55 x2 beat flat in 4/5 walk-forward folds,
+# +31% total profit, drawdown scaling proportionally. Models live in models/ (trained
+# by backtesting/train_ml_gate.py); instruments without a model file are unaffected.
+#   "off"    -- feature disabled entirely
+#   "shadow" -- score + LOG what the tier WOULD do; sizing unchanged (parity check)
+#   "live"   -- actually boost contracts (respects max_contracts; MCL cap=1 means no
+#               real boost until its cap is deliberately raised -- a policy decision)
+ML_TIER_MODE      = "shadow"
+ML_TIER_THRESHOLD = 0.55
+ML_TIER_BOOST     = 2
 
 # --------------------------------------------------------------
 # NT8 BRIDGE TIMING

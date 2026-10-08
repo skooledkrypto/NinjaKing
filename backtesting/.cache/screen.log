@@ -1,0 +1,43 @@
+====================================================================================================
+  DATABENTO FUTURES SWEEP SCREEN -- 5-fold walk-forward, R-based, 2R target
+  ROBUST = n>=40, folds+ >=66%%, pooled totalR>0, pooled t>1.5 (same bar MCL passed)
+====================================================================================================
+  CL   : setups=353  full[PF=1.27 exp=+0.17R] | WF pooled[n=294 PF=1.32 exp=+0.20R t=+2.26 folds+=3/5] -> ROBUST
+  NG   : setups=372  full[PF=1.29 exp=+0.18R] | WF pooled[n=310 PF=1.33 exp=+0.20R t=+2.42 folds+=4/5] -> ROBUST
+  RB   : setups=249  full[PF=1.20 exp=+0.13R] | WF pooled[n=207 PF=1.25 exp=+0.15R t=+1.51 folds+=4/5] -> ROBUST
+  HO   : setups=270  full[PF=1.47 exp=+0.27R] | WF pooled[n=225 PF=1.44 exp=+0.26R t=+2.65 folds+=4/5] -> ROBUST
+  GC   : only 6 setups (2024-01-01->2026-07-09) -- too few to judge
+  SI   : only 3 setups (2024-01-01->2026-07-09) -- too few to judge
+  HG   : only 4 setups (2024-01-01->2026-07-09) -- too few to judge
+  ES   : setups=383  full[PF=1.14 exp=+0.09R] | WF pooled[n=319 PF=1.11 exp=+0.07R t=+0.86 folds+=4/5] -> reject
+  NQ   : setups=413  full[PF=1.19 exp=+0.12R] | WF pooled[n=344 PF=1.15 exp=+0.10R t=+1.23 folds+=3/5] -> reject
+  YM   : setups=412  full[PF=1.20 exp=+0.13R] | WF pooled[n=343 PF=1.27 exp=+0.17R t=+2.10 folds+=5/5] -> ROBUST
+  RTY  : setups=374  full[PF=1.30 exp=+0.18R] | WF pooled[n=311 PF=1.33 exp=+0.20R t=+2.37 folds+=4/5] -> ROBUST
+  ZN   : setups=130  full[PF=1.04 exp=+0.03R] | WF pooled[n=108 PF=0.92 exp=-0.06R t=-0.42 folds+=2/5] -> reject
+  ZB   : setups=97   full[PF=1.00 exp=-0.00R] | WF pooled[n=80  PF=0.94 exp=-0.04R t=-0.24 folds+=2/5] -> reject
+  ZF   : setups=134  full[PF=1.79 exp=+0.42R] | WF pooled[n=111 PF=1.95 exp=+0.48R t=+3.41 folds+=5/5] -> ROBUST
+  ZS   : setups=145  full[PF=1.85 exp=+0.44R] | WF pooled[n=120 PF=2.03 exp=+0.50R t=+3.73 folds+=5/5] -> ROBUST
+  ZC   : setups=86   full[PF=1.72 exp=+0.39R] | WF pooled[n=71  PF=1.75 exp=+0.40R t=+2.26 folds+=5/5] -> ROBUST
+  ZW   : setups=121  full[PF=1.61 exp=+0.35R] | WF pooled[n=100 PF=1.67 exp=+0.37R t=+2.48 folds+=5/5] -> ROBUST
+  ZL   : setups=150  full[PF=1.37 exp=+0.22R] | WF pooled[n=125 PF=1.47 exp=+0.28R t=+2.06 folds+=4/5] -> ROBUST
+  ZM   : setups=143  full[PF=1.20 exp=+0.12R] | WF pooled[n=119 PF=1.29 exp=+0.18R t=+1.33 folds+=4/5] -> reject
+  6E   : setups=107  full[PF=1.12 exp=+0.08R] | WF pooled[n=89  PF=1.17 exp=+0.11R t=+0.71 folds+=4/5] -> reject
+  6J   : setups=79   full[PF=1.31 exp=+0.19R] | WF pooled[n=65  PF=1.18 exp=+0.11R t=+0.62 folds+=3/5] -> reject
+  6B   : setups=70   full[PF=1.05 exp=+0.04R] | WF pooled[n=58  PF=1.15 exp=+0.10R t=+0.52 folds+=4/5] -> reject
+  6A   : setups=93   full[PF=1.08 exp=+0.05R] | WF pooled[n=77  PF=1.27 exp=+0.17R t=+0.99 folds+=3/5] -> reject
+  6C   : setups=79   full[PF=0.89 exp=-0.08R] | WF pooled[n=65  PF=0.87 exp=-0.10R t=-0.55 folds+=3/5] -> reject
+
+====================================================================================================
+  ROBUST candidates (earn a faithful port + live 1-contract validation):
+    ZS    t=+3.73  pooledPF=2.03  exp=+0.50R  folds+=5/5  setups=145
+    ZF    t=+3.41  pooledPF=1.95  exp=+0.48R  folds+=5/5  setups=134
+    HO    t=+2.65  pooledPF=1.44  exp=+0.26R  folds+=4/5  setups=270
+    ZW    t=+2.48  pooledPF=1.67  exp=+0.37R  folds+=5/5  setups=121
+    NG    t=+2.42  pooledPF=1.33  exp=+0.20R  folds+=4/5  setups=372
+    RTY   t=+2.37  pooledPF=1.33  exp=+0.20R  folds+=4/5  setups=374
+    ZC    t=+2.26  pooledPF=1.75  exp=+0.40R  folds+=5/5  setups=86
+    CL    t=+2.26  pooledPF=1.32  exp=+0.20R  folds+=3/5  setups=353
+    YM    t=+2.10  pooledPF=1.27  exp=+0.17R  folds+=5/5  setups=412
+    ZL    t=+2.06  pooledPF=1.47  exp=+0.28R  folds+=4/5  setups=150
+    RB    t=+1.51  pooledPF=1.25  exp=+0.15R  folds+=4/5  setups=249
+====================================================================================================

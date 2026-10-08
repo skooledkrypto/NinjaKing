@@ -1,0 +1,9 @@
+{
+  "ungated_is": null,
+  "ungated_oos": null,
+  "honesty_check": [
+    "STAT-ARB MNQ/MES CANNOT BE TESTED: no MES contract data file in backtesting/ folder.",
+    "To run: export MES 1-min bars from NT8 in the same format (MES MM-YY.Last.txt) into backtesting/. Then re-run this script. The stat-arb scanner would compute rolling correlation between MNQ and MES, detect divergences > 2 sigma, and fade.",
+    "Result: SKIPPED -- not a winner or loser, just untestable with current data."
+  ]
+}

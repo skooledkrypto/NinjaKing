@@ -90,6 +90,22 @@ def get_candles(timeframe, count=200, db_path=None, instrument="MNQ"):
             return pd.DataFrame(columns=["time", "open", "high", "low", "close", "volume"])
 
         df["time"] = pd.to_datetime(df["time"])
+
+        # NT8 charts stamp bars in the MACHINE's local timezone (this box is
+        # Pacific), but the ENTIRE validated pipeline is Eastern-naive: kill zones,
+        # session VWAP, prev-day H/L, and the backtest data are all ET (see
+        # _resample_nt8's contract). Convert local->ET at this single entry point.
+        # Root cause of the 2026-07-31 zero-trade night: PT-stamped bars matched
+        # against ET kill-zone minutes, so is_kill_zone was wrong on most bars and
+        # live windows were silently shifted 3h from the validated ones. Delta is
+        # computed from the CURRENT offsets (PT->ET is +3h year-round; on an ET
+        # machine delta is 0 and this is a no-op).
+        local_off = datetime.now().astimezone().utcoffset()
+        et_off = datetime.now(pytz.utc).astimezone(pytz.timezone("America/New_York")).utcoffset()
+        tz_delta = et_off - local_off
+        if tz_delta:
+            df["time"] = df["time"] + tz_delta
+
         df.sort_values("time", inplace=True)
         df.reset_index(drop=True, inplace=True)
 

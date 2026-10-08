@@ -1,0 +1,177 @@
+
+===== run_multi START pid=12252 mode=paper 2026-08-12 17:45:35 ET =====
+[17:45:35 ET] flight recorder ON -> C:\Users\conno\NinjaKing\logs\run_multi_console_2026-08-12.log
+==============================================================================
+run_multi -- VALIDATED multi-instrument sweep   MODE=PAPER
+==============================================================================
+Exit: 2x wider stop + 3R target (validated cost-robust). Max concurrent: 3. Caps: MCL 1x, MYM 5x, MGC 2x, MES 1x.
+SIZING SELF-CHECK ($ risk per 1 contract at a 1.0-price stop -- sanity the point_value):
+  MCL  point_value=$100.00     (1.0 move = $100.00/contract)
+  MYM  point_value=$0.50       (1.0 move = $0.50/contract)
+  MGC  point_value=$10.00      (1.0 move = $10.00/contract)
+  MES  point_value=$5.00       (1.0 move = $5.00/contract)
+Journal + daily reflection per instrument. Instruments: MCL, MYM, MGC, MES
+
+FEED HEALTH (M5/H1/H4 rows; H4 needs >= 60 for a usable bias):
+  MCL  m5=500   h1=100  h4=137  OK
+  MYM  m5=500   h1=100  h4=137  OK
+  MGC  m5=500   h1=100  h4=131  OK
+  MES  m5=500   h1=100  h4=137  OK
+
+14:45:35 [INFO] Database initialised: C:\Users\conno\NinjaKing\logs\ninjakng.db
+[17:45:35 ET] MES RE-ADOPTED open trade NK_F35279D22661413E from DB (NT8 still LONG 1x) -- exits will be journaled
+14:45:35 [INFO] Compliance state loaded -- eval_pnl=3092.37 days=2 dd_floor=51419.55
+14:45:35 [INFO] Profitable days loaded from DB: 0 of 5 required
+14:45:37 [INFO] HTTP Request: POST https://api.anthropic.com/v1/messages "HTTP/1.1 200 OK"
+[17:45:37 ET] MES AI-WATCH: Price up 1.55pts from entry, 28.6pts from stop—working fine. ATR zero is data issue; watch for stall if volume dries up.
+[17:45:37 ET] STATUS [idle] -- 1 open, 3 flat
+  MCL  FLAT  no open trade            px 82.58      bridge DOWN
+  MYM  FLAT  no open trade            px 53861.00   bridge DOWN
+  MGC  FLAT  no open trade            px 4468.90    bridge DOWN
+  MES  OPEN  LONG  1x @7765.25  now 7766.75  uPnL $+6 (+0.05R)  stop 7737.61  tp 7847.18  held 0m  bridge DOWN
+  MES  LONG  1x  entry 7765.25  now 7766.75   net uPnL $+6.10  +0.05R   held 0m
+       stop 7737.61 (cushion 29.14pt / 1.05R)  target 7847.18 (gap 80.43pt / 2% there)  ATR 0.00
+
+===== run_multi START pid=13256 mode=paper 2026-08-12 17:47:54 ET =====
+[17:47:54 ET] flight recorder ON -> C:\Users\conno\NinjaKing\logs\run_multi_console_2026-08-12.log
+==============================================================================
+run_multi -- VALIDATED multi-instrument sweep   MODE=PAPER
+==============================================================================
+Exit: 2x wider stop + 3R target (validated cost-robust). Max concurrent: 3. Caps: MCL 1x, MYM 5x, MGC 2x, MES 1x.
+SIZING SELF-CHECK ($ risk per 1 contract at a 1.0-price stop -- sanity the point_value):
+  MCL  point_value=$100.00     (1.0 move = $100.00/contract)
+  MYM  point_value=$0.50       (1.0 move = $0.50/contract)
+  MGC  point_value=$10.00      (1.0 move = $10.00/contract)
+  MES  point_value=$5.00       (1.0 move = $5.00/contract)
+Journal + daily reflection per instrument. Instruments: MCL, MYM, MGC, MES
+
+FEED HEALTH (M5/H1/H4 rows; H4 needs >= 60 for a usable bias):
+  MCL  m5=500   h1=100  h4=137  OK
+  MYM  m5=500   h1=100  h4=137  OK
+  MGC  m5=500   h1=100  h4=131  OK
+  MES  m5=500   h1=100  h4=137  OK
+
+14:47:54 [INFO] Database initialised: C:\Users\conno\NinjaKing\logs\ninjakng.db
+[17:47:54 ET] MES RE-ADOPTED open trade NK_F35279D22661413E from DB (NT8 still LONG 1x) -- exits will be journaled
+14:47:54 [INFO] Compliance state loaded -- eval_pnl=3092.37 days=2 dd_floor=51419.55
+14:47:54 [INFO] Profitable days loaded from DB: 0 of 5 required
+14:47:55 [INFO] HTTP Request: POST https://api.anthropic.com/v1/messages "HTTP/1.1 200 OK"
+[17:47:55 ET] MES AI-WATCH: Price barely moved above entry, ATR flatlined—stalling hard. Stop 28.6pts below, target 80pts away. Zero momentum. Vulnerable.
+[17:47:55 ET] STATUS [idle] -- 1 open, 3 flat
+  MCL  FLAT  no open trade            px 82.58      bridge DOWN
+  MYM  FLAT  no open trade            px 53861.00   bridge DOWN
+  MGC  FLAT  no open trade            px 4468.90    bridge DOWN
+  MES  OPEN  LONG  1x @7765.25  now 7766.75  uPnL $+6 (+0.05R)  stop 7737.61  tp 7847.18  held 0m  bridge DOWN
+  MES  LONG  1x  entry 7765.25  now 7766.75   net uPnL $+6.10  +0.05R   held 0m
+       stop 7737.61 (cushion 29.14pt / 1.05R)  target 7847.18 (gap 80.43pt / 2% there)  ATR 0.00
+[17:48:55 ET] STATUS [idle] -- 1 open, 3 flat
+  MCL  FLAT  no open trade            px 82.58      bridge DOWN
+  MYM  FLAT  no open trade            px 53861.00   bridge DOWN
+  MGC  FLAT  no open trade            px 4468.90    bridge DOWN
+  MES  OPEN  LONG  1x @7765.25  now 7766.75  uPnL $+6 (+0.05R)  stop 7737.61  tp 7847.18  held 1m  bridge DOWN
+  MES  LONG  1x  entry 7765.25  now 7766.75   net uPnL $+6.10  +0.05R   held 1m
+       stop 7737.61 (cushion 29.14pt / 1.05R)  target 7847.18 (gap 80.43pt / 2% there)  ATR 0.00
+[17:49:55 ET] STATUS [idle] -- 1 open, 3 flat
+  MCL  FLAT  no open trade            px 82.58      bridge DOWN
+  MYM  FLAT  no open trade            px 53861.00   bridge DOWN
+  MGC  FLAT  no open trade            px 4468.90    bridge DOWN
+  MES  OPEN  LONG  1x @7765.25  now 7766.75  uPnL $+6 (+0.05R)  stop 7737.61  tp 7847.18  held 2m  bridge DOWN
+  MES  LONG  1x  entry 7765.25  now 7766.75   net uPnL $+6.10  +0.05R   held 2m
+       stop 7737.61 (cushion 29.14pt / 1.05R)  target 7847.18 (gap 80.43pt / 2% there)  ATR 0.00
+[17:50:55 ET] STATUS [idle] -- 1 open, 3 flat
+  MCL  FLAT  no open trade            px 82.58      bridge DOWN
+  MYM  FLAT  no open trade            px 53861.00   bridge DOWN
+  MGC  FLAT  no open trade            px 4468.90    bridge DOWN
+  MES  OPEN  LONG  1x @7765.25  now 7766.75  uPnL $+6 (+0.05R)  stop 7737.61  tp 7847.18  held 3m  bridge DOWN
+  MES  LONG  1x  entry 7765.25  now 7766.75   net uPnL $+6.10  +0.05R   held 3m
+       stop 7737.61 (cushion 29.14pt / 1.05R)  target 7847.18 (gap 80.43pt / 2% there)  ATR 0.00
+[17:51:56 ET] STATUS [idle] -- 1 open, 3 flat
+  MCL  FLAT  no open trade            px 82.58      bridge DOWN
+  MYM  FLAT  no open trade            px 53861.00   bridge DOWN
+  MGC  FLAT  no open trade            px 4468.90    bridge DOWN
+  MES  OPEN  LONG  1x @7765.25  now 7766.75  uPnL $+6 (+0.05R)  stop 7737.61  tp 7847.18  held 4m  bridge DOWN
+  MES  LONG  1x  entry 7765.25  now 7766.75   net uPnL $+6.10  +0.05R   held 4m
+       stop 7737.61 (cushion 29.14pt / 1.05R)  target 7847.18 (gap 80.43pt / 2% there)  ATR 0.00
+14:52:57 [INFO] HTTP Request: POST https://api.anthropic.com/v1/messages "HTTP/1.1 200 OK"
+[17:52:57 ET] MES AI-WATCH: Price barely moved, ATR frozen at zero—data stale or no volume. Can't assess risk validity until live data returns.
+[17:52:57 ET] STATUS [idle] -- 1 open, 3 flat
+  MCL  FLAT  no open trade            px 82.58      bridge DOWN
+  MYM  FLAT  no open trade            px 53861.00   bridge DOWN
+  MGC  FLAT  no open trade            px 4468.90    bridge DOWN
+  MES  OPEN  LONG  1x @7765.25  now 7766.75  uPnL $+6 (+0.05R)  stop 7737.61  tp 7847.18  held 5m  bridge DOWN
+  MES  LONG  1x  entry 7765.25  now 7766.75   net uPnL $+6.10  +0.05R   held 5m
+       stop 7737.61 (cushion 29.14pt / 1.05R)  target 7847.18 (gap 80.43pt / 2% there)  ATR 0.00
+[17:53:57 ET] STATUS [idle] -- 1 open, 3 flat
+  MCL  FLAT  no open trade            px 82.58      bridge DOWN
+  MYM  FLAT  no open trade            px 53861.00   bridge DOWN
+  MGC  FLAT  no open trade            px 4468.90    bridge DOWN
+  MES  OPEN  LONG  1x @7765.25  now 7766.75  uPnL $+6 (+0.05R)  stop 7737.61  tp 7847.18  held 6m  bridge DOWN
+  MES  LONG  1x  entry 7765.25  now 7766.75   net uPnL $+6.10  +0.05R   held 6m
+       stop 7737.61 (cushion 29.14pt / 1.05R)  target 7847.18 (gap 80.43pt / 2% there)  ATR 0.00
+[17:54:57 ET] STATUS [idle] -- 1 open, 3 flat
+  MCL  FLAT  no open trade            px 82.58      bridge DOWN
+  MYM  FLAT  no open trade            px 53861.00   bridge DOWN
+  MGC  FLAT  no open trade            px 4468.90    bridge DOWN
+  MES  OPEN  LONG  1x @7765.25  now 7766.75  uPnL $+6 (+0.05R)  stop 7737.61  tp 7847.18  held 7m  bridge DOWN
+  MES  LONG  1x  entry 7765.25  now 7766.75   net uPnL $+6.10  +0.05R   held 7m
+       stop 7737.61 (cushion 29.14pt / 1.05R)  target 7847.18 (gap 80.43pt / 2% there)  ATR 0.00
+[17:55:57 ET] STATUS [idle] -- 1 open, 3 flat
+  MCL  FLAT  no open trade            px 82.58      bridge DOWN
+  MYM  FLAT  no open trade            px 53861.00   bridge DOWN
+  MGC  FLAT  no open trade            px 4468.90    bridge DOWN
+  MES  OPEN  LONG  1x @7765.25  now 7766.75  uPnL $+6 (+0.05R)  stop 7737.61  tp 7847.18  held 8m  bridge DOWN
+  MES  LONG  1x  entry 7765.25  now 7766.75   net uPnL $+6.10  +0.05R   held 8m
+       stop 7737.61 (cushion 29.14pt / 1.05R)  target 7847.18 (gap 80.43pt / 2% there)  ATR 0.00
+[17:56:57 ET] STATUS [idle] -- 1 open, 3 flat
+  MCL  FLAT  no open trade            px 82.58      bridge DOWN
+  MYM  FLAT  no open trade            px 53861.00   bridge DOWN
+  MGC  FLAT  no open trade            px 4468.90    bridge DOWN
+  MES  OPEN  LONG  1x @7765.25  now 7766.75  uPnL $+6 (+0.05R)  stop 7737.61  tp 7847.18  held 9m  bridge DOWN
+  MES  LONG  1x  entry 7765.25  now 7766.75   net uPnL $+6.10  +0.05R   held 9m
+       stop 7737.61 (cushion 29.14pt / 1.05R)  target 7847.18 (gap 80.43pt / 2% there)  ATR 0.00
+14:57:58 [INFO] HTTP Request: POST https://api.anthropic.com/v1/messages "HTTP/1.1 200 OK"
+[17:57:58 ET] MES AI-WATCH: Price barely moved above entry, ATR flatlined—stalling hard. Stop only 27.6 pts below, target 81 pts away. Risk/reward favors hold but watch for breakdown.
+[17:57:58 ET] STATUS [idle] -- 1 open, 3 flat
+  MCL  FLAT  no open trade            px 82.58      bridge DOWN
+  MYM  FLAT  no open trade            px 53861.00   bridge DOWN
+  MGC  FLAT  no open trade            px 4468.90    bridge DOWN
+  MES  OPEN  LONG  1x @7765.25  now 7766.75  uPnL $+6 (+0.05R)  stop 7737.61  tp 7847.18  held 10m  bridge DOWN
+  MES  LONG  1x  entry 7765.25  now 7766.75   net uPnL $+6.10  +0.05R   held 10m
+       stop 7737.61 (cushion 29.14pt / 1.05R)  target 7847.18 (gap 80.43pt / 2% there)  ATR 0.00
+[17:58:58 ET] STATUS [idle] -- 1 open, 3 flat
+  MCL  FLAT  no open trade            px 82.58      bridge DOWN
+  MYM  FLAT  no open trade            px 53861.00   bridge DOWN
+  MGC  FLAT  no open trade            px 4468.90    bridge DOWN
+  MES  OPEN  LONG  1x @7765.25  now 7766.75  uPnL $+6 (+0.05R)  stop 7737.61  tp 7847.18  held 11m  bridge DOWN
+  MES  LONG  1x  entry 7765.25  now 7766.75   net uPnL $+6.10  +0.05R   held 11m
+       stop 7737.61 (cushion 29.14pt / 1.05R)  target 7847.18 (gap 80.43pt / 2% there)  ATR 0.00
+[17:59:58 ET] STATUS [idle] -- 1 open, 3 flat
+  MCL  FLAT  no open trade            px 82.58      bridge DOWN
+  MYM  FLAT  no open trade            px 53861.00   bridge DOWN
+  MGC  FLAT  no open trade            px 4468.90    bridge DOWN
+  MES  OPEN  LONG  1x @7765.25  now 7766.75  uPnL $+6 (+0.05R)  stop 7737.61  tp 7847.18  held 12m  bridge DOWN
+  MES  LONG  1x  entry 7765.25  now 7766.75   net uPnL $+6.10  +0.05R   held 12m
+       stop 7737.61 (cushion 29.14pt / 1.05R)  target 7847.18 (gap 80.43pt / 2% there)  ATR 0.00
+[18:00:58 ET] STATUS [idle] -- 1 open, 3 flat
+  MCL  FLAT  no open trade            px 82.61      bridge up
+  MYM  FLAT  no open trade            px 53882.00   bridge up
+  MGC  FLAT  no open trade            px 4468.00    bridge up
+  MES  OPEN  LONG  1x @7765.25  now 7766.75  uPnL $+6 (+0.05R)  stop 7737.61  tp 7847.18  held 13m  bridge DOWN
+  MES  LONG  1x  entry 7765.25  now 7766.75   net uPnL $+6.10  +0.05R   held 13m
+       stop 7737.61 (cushion 29.14pt / 1.05R)  target 7847.18 (gap 80.43pt / 2% there)  ATR 0.00
+[18:01:58 ET] STATUS [idle] -- 1 open, 3 flat
+  MCL  FLAT  no open trade            px 82.62      bridge up
+  MYM  FLAT  no open trade            px 53873.00   bridge up
+  MGC  FLAT  no open trade            px 4466.80    bridge up
+  MES  OPEN  LONG  1x @7765.25  now 7766.75  uPnL $+6 (+0.05R)  stop 7737.61  tp 7847.18  held 14m  bridge DOWN
+  MES  LONG  1x  entry 7765.25  now 7766.75   net uPnL $+6.10  +0.05R   held 14m
+       stop 7737.61 (cushion 29.14pt / 1.05R)  target 7847.18 (gap 80.43pt / 2% there)  ATR 0.00
+15:03:00 [INFO] HTTP Request: POST https://api.anthropic.com/v1/messages "HTTP/1.1 200 OK"
+[18:03:00 ET] MES AI-WATCH: Price barely moved off entry, ATR frozen at zero—likely data gap or ultra-thin liquidity. Risk technically small but position is stalled; monitor for data refresh.
+[18:03:00 ET] STATUS [idle] -- 1 open, 3 flat
+  MCL  FLAT  no open trade            px 82.65      bridge up
+  MYM  FLAT  no open trade            px 53870.00   bridge up
+  MGC  FLAT  no open trade            px 4467.10    bridge up
+  MES  OPEN  LONG  1x @7765.25  now 7766.75  uPnL $+6 (+0.05R)  stop 7737.61  tp 7847.18  held 15m  bridge DOWN
+  MES  LONG  1x  entry 7765.25  now 7766.75   net uPnL $+6.10  +0.05R   held 15m
+       stop 7737.61 (cushion 29.14pt / 1.05R)  target 7847.18 (gap 80.43pt / 2% there)  ATR 0.00

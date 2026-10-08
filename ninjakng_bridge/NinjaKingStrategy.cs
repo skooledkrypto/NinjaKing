@@ -114,7 +114,7 @@ namespace NinjaTrader.NinjaScript.Strategies
         private const double STATE_INTERVAL_SECS   = 5.0;
         private const int    FLAT_CLOSE_HOUR       = 16;      // 4:30 PM ET
         private const int    FLAT_CLOSE_MINUTE     = 30;
-        private const double MAX_STOP_POINTS       = 40.0;    // hard reject extreme outliers -- Python dynamic cap is primary gate
+        private const double MAX_STOP_PCT          = 0.01;    // reject stop > 1% of entry price -- instrument-agnostic outlier guard (Python ATR cap is primary gate; C# has no ATR in the signal)
         private const double EXIT_COOLDOWN_SECS    = 60.0;    // re-entry blocked 60s after any position close
         private const double ENTRY_WATCHDOG_SECS   = 30.0;    // v12 item C: cancel Working entry stuck >30s with no fill
 
@@ -730,14 +730,18 @@ namespace NinjaTrader.NinjaScript.Strategies
                     return;
                 }
 
-                // Hard stop distance check
-                if (stopDist > MAX_STOP_POINTS)
+                // Hard stop distance check -- outlier guard as a % of entry price
+                // so it scales across instruments (MYM ~52,820 vs MCL ~78). The
+                // Python ATR-multiple cap is the primary gate; this catches only
+                // corrupt/absurd stops that a bad-tick entry could produce.
+                double maxStopDist = Math.Abs(_sigEntry) * MAX_STOP_PCT;
+                if (stopDist > maxStopDist)
                 {
-                    Print(string.Format(
-                        "NinjaKingStrategy: Stop distance {0:F1} pts exceeds {1}pt max -- REJECTED: {2}",
-                        stopDist, MAX_STOP_POINTS, _sigId));
-                    WriteFilled("ERROR", string.Format(
-                        "Stop distance {0:F1} pts exceeds {1}pt max", stopDist, MAX_STOP_POINTS));
+                    Print(string.Format(CultureInfo.InvariantCulture,
+                        "NinjaKingStrategy: Stop distance {0:F1} pts exceeds {1:F1}pt max ({2:P1} of entry {3:F2}) -- REJECTED: {4}",
+                        stopDist, maxStopDist, MAX_STOP_PCT, _sigEntry, _sigId));
+                    WriteFilled("ERROR", string.Format(CultureInfo.InvariantCulture,
+                        "Stop distance {0:F1} pts exceeds {1:F1}pt max ({2:P1} of entry)", stopDist, maxStopDist, MAX_STOP_PCT));
                     return;
                 }
 

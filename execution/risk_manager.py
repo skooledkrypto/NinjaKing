@@ -95,24 +95,26 @@ def calculate_position_size(
             log.warning("calculate_position_size: stop distance is zero")
             return result
 
-        from config import MAX_STOP_POINTS
-        # Stop-distance cap: floor 25pt (matches the 20-25pt bucket which is the
-        # most profitable bucket in shared/reports/dynamic_stop_cap_research.md --
-        # PF 2.94, +$158 avg/trade), scales with ATR*0.6, hard ceiling at
-        # MAX_STOP_POINTS=40 (matches NT8 layer and validated backtest).
-        # Do NOT lower below 25pt -- the validated edge needs the 20-25pt bucket.
-        dynamic_cap = (
-            min(float(MAX_STOP_POINTS), max(25.0, atr_m5 * 0.6))
-            if atr_m5 > 0 else float(MAX_STOP_POINTS)
-        )
+        from config import MAX_STOP_ATR_MULT, MAX_STOP_PCT
+        # Stop-distance cap: instrument-agnostic CORRUPTION guard. Per-trade
+        # dollar risk is already bounded by RISK_PCT sizing below, so this only
+        # rejects corrupt/outlier stops. Cap in ATR multiples so it scales with
+        # each instrument's price scale (the old absolute-points cap was tuned
+        # for MCL and rejected every MYM/MGC sweep). See config.py for the why.
+        if atr_m5 > 0:
+            dynamic_cap = atr_m5 * float(MAX_STOP_ATR_MULT)
+            cap_basis   = "%.1fx ATR" % float(MAX_STOP_ATR_MULT)
+        else:
+            dynamic_cap = abs(entry) * float(MAX_STOP_PCT)
+            cap_basis   = "%.2f%% price (ATR n/a)" % (float(MAX_STOP_PCT) * 100.0)
         log.info(
-            "Stop distance: %.1fpts (ATR=%.1f, dynamic_cap=%.0f)",
-            stop_distance, atr_m5, dynamic_cap,
+            "Stop distance: %.1fpts (ATR=%.1f, dynamic_cap=%.1f [%s])",
+            stop_distance, atr_m5, dynamic_cap, cap_basis,
         )
         if stop_distance > dynamic_cap:
             log.critical(
-                "STOP_TOO_WIDE: %.1fpts > dynamic_cap=%.1fpts (ATR=%.1f, MAX=%d) — rejecting",
-                stop_distance, dynamic_cap, atr_m5, int(MAX_STOP_POINTS),
+                "STOP_TOO_WIDE: %.1fpts > dynamic_cap=%.1fpts (%s, ATR=%.1f) — rejecting",
+                stop_distance, dynamic_cap, cap_basis, atr_m5,
             )
             result["contracts"] = 0
             return result

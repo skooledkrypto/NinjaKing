@@ -233,6 +233,126 @@ def _failure_analysis(trades):
 
 
 # ---------------------------------------------------------------------------
+# REPEATED MISTAKES (added 2026-07-30) -- "are we taking the same losing trade
+# again and again?" Groups every closed trade by its full setup SIGNATURE
+# (instrument|direction|session|vwap_side|regime) and flags signatures that have
+# ONLY ever lost. Flagged signatures are written to avoid_list.json, which the
+# live bot reads at entry time to print a SHADOW advisory (ai/lessons_gate.py) --
+# the trade is still taken; we're measuring whether the lesson would have helped
+# before ever letting it gate anything. Small-N signatures are marked
+# 'shadow-watch' (could be noise); only N>=MIN_N_OBSERVE earns 'backtest-candidate'.
+# ---------------------------------------------------------------------------
+def _sig_of(t):
+    """Full setup signature of a trade -- the 'same trade again' identity."""
+    return "|".join([
+        (t.get("instrument") or "?").upper(),
+        (t.get("direction") or "?").upper(),
+        t.get("session") or "?",
+        _vwap_key(t),
+        t.get("market_regime") or "?",
+    ])
+
+
+def _repeated_mistakes(trades):
+    """Return (printable_lines, flagged_entries). Flag = >=2 losses, 0 wins on the
+    exact same setup signature. Honest about sample size in the confidence field."""
+    groups = {}
+    for t in trades:
+        groups.setdefault(_sig_of(t), []).append(t)
+    lines, flagged = [], []
+    for sig, grp in sorted(groups.items(), key=lambda kv: sum(_pnl_r(t) for t in kv[1])):
+        wins   = sum(1 for t in grp if _trade_pnl(t) > 0)
+        losses = sum(1 for t in grp if _trade_pnl(t) < 0)
+        if losses >= 2 and wins == 0:
+            entry = {
+                "signature":  sig,
+                "n":          len(grp),
+                "wins":       wins,
+                "losses":     losses,
+                "total_r":    round(sum(_pnl_r(t) for t in grp), 2),
+                "total_usd":  round(sum(_trade_pnl(t) for t in grp), 2),
+                "last_loss":  max((t.get("exit_time") or "") for t in grp),
+                "confidence": "backtest-candidate" if len(grp) >= MIN_N_OBSERVE else "shadow-watch",
+            }
+            flagged.append(entry)
+            lines.append("%s : %d/%d losses, %.2fR ($%.2f) [%s]"
+                         % (sig, losses, len(grp), entry["total_r"], entry["total_usd"],
+                            entry["confidence"]))
+    if not lines:
+        lines.append("no signature has repeated losses without a single win yet")
+    return lines, flagged
+
+
+def _write_avoid_list(flagged):
+    """Persist flagged signatures for the live shadow gate. Always writes (an empty
+    list clears stale flags after the pattern stops losing)."""
+    path = os.path.join(_reflect_dir(), "avoid_list.json")
+    body = {
+        "generated_at": _now_et().strftime("%Y-%m-%d %H:%M:%S"),
+        "note": ("SHADOW ONLY. ai/lessons_gate.py prints an advisory when a live signal "
+                 "matches one of these signatures; it NEVER blocks the trade. Promote a "
+                 "signature to a real filter only after it survives a backtest."),
+        "signatures": flagged,
+    }
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(body, f, indent=2)
+    return path
+
+
+# ---------------------------------------------------------------------------
+# ROSTER HEALTH (added 2026-07-17) -- the "adapt, don't follow blindly" engine.
+# Applies the trailing-expectancy rule that (in backtest, with no look-ahead)
+# benched decaying crude in 2026-01, six months before we caught it by hand.
+# Compares each instrument's trailing live trades to its VALIDATED benchmark
+# (benchmark_exp_r in instruments.py) and emits a concrete ACTION, so the
+# reflection tells us what to add/remove instead of just describing the past.
+# ---------------------------------------------------------------------------
+TRAIL_DAYS   = 183   # trailing window (~6 months), same as the validated rotation rule
+MIN_N_ROSTER = 10    # below this many live trades, live data can't overrule the backtest
+
+
+def _roster_health(all_closed):
+    """Return (printable_lines, payload) with a status + ACTION per instrument."""
+    from instruments import INSTRUMENTS
+    now = _now_et().replace(tzinfo=None)
+    lines, payload = [], {}
+    for name, spec in INSTRUMENTS.items():
+        if not spec.get("enabled"):
+            continue
+        bench = spec.get("benchmark_exp_r")
+        trades = []
+        for t in all_closed:
+            if (t.get("instrument") or "").upper() != name:
+                continue
+            try:
+                et = datetime.strptime((t.get("entry_time") or "")[:19], "%Y-%m-%d %H:%M:%S")
+            except Exception:
+                continue
+            if (now - et).days <= TRAIL_DAYS:
+                trades.append(t)
+        n = len(trades)
+        exp = (sum(_pnl_r(t) for t in trades) / n) if n else 0.0
+        if n < MIN_N_ROSTER:
+            status, action = "INSUFFICIENT SAMPLE", \
+                "keep per config; trust the quarterly edge_decay backtest refresh, not these %d trades" % n
+        elif exp < 0:
+            status, action = "DEMOTE", \
+                "trailing-%dd expectancy NEGATIVE (%.2fR/trade, n=%d) -> drop to 1-contract validation size" \
+                % (TRAIL_DAYS, exp, n)
+        elif bench is not None and exp < 0.5 * bench:
+            status, action = "WATCH", \
+                "trading at %.2fR vs %.2fR benchmark (n=%d) -> re-run edge_decay before scaling further" \
+                % (exp, bench, n)
+        else:
+            status, action = "OK", "at/above benchmark -- keep current size"
+        lines.append("%-4s [%s] n=%-3d exp=%+.2fR bench=%s -> %s"
+                     % (name, status, n, exp, ("%.2fR" % bench) if bench is not None else "?", action))
+        payload[name] = {"status": status, "n_6mo": n, "exp_r_6mo": round(exp, 3),
+                         "benchmark_exp_r": bench, "action": action}
+    return lines, payload
+
+
+# ---------------------------------------------------------------------------
 # OPTIONAL: Claude narrative (offline, human-in-loop; never touches the trigger)
 # ---------------------------------------------------------------------------
 def _llm_reflection(payload):
@@ -379,6 +499,27 @@ def main():
     for fl in fail_lines:
         print("    %s" % fl)
 
+    # --- repeated mistakes: the same losing trade, again and again? ---
+    repeat_lines, repeat_flagged = _repeated_mistakes(trades)
+    print("\n  REPEATED MISTAKES  (setup signatures that have ONLY lost -- shadow gate feed):")
+    for rl in repeat_lines:
+        print("    %s" % rl)
+    avoid_path = None
+    if instr == "ALL":
+        # Portfolio scope owns the avoid list (one file, all instruments) so the
+        # live shadow gate has a single source of truth.
+        avoid_path = _write_avoid_list(repeat_flagged)
+        print("    avoid list -> %s (%d flagged; SHADOW only, never blocks)"
+              % (avoid_path, len(repeat_flagged)))
+
+    # --- roster health (ALL mode only): the add/remove decision engine ---
+    roster_lines, roster_payload = ([], {})
+    if instr == "ALL":
+        roster_lines, roster_payload = _roster_health(all_closed)
+        print("\n  ROSTER HEALTH  (trailing %dd vs validated benchmark -- ACTIONS, not description):" % TRAIL_DAYS)
+        for rl in roster_lines:
+            print("    %s" % rl)
+
     lessons, watches = _observations(trades, summ, by_dir, by_exit, by_sess, by_vwap)
     print("\n  OBSERVATIONS  (confirmed, N>=%d -- test in backtest before trusting):" % MIN_N_OBSERVE)
     for l in lessons:
@@ -394,7 +535,9 @@ def main():
         print("\n  CLAUDE REFLECTION:")
         payload = {"scope": instr, "summary": summ, "by_direction": by_dir,
                    "by_exit": by_exit, "by_session": by_sess, "by_vwap": by_vwap,
-                   "by_day": by_day, "by_regime": by_reg, "failure_analysis": fail_payload}
+                   "by_day": by_day, "by_regime": by_reg, "failure_analysis": fail_payload,
+                   "repeated_mistakes": repeat_flagged,
+                   "roster_health": roster_payload}
         narrative = _llm_reflection(payload)
         print("    " + narrative.replace("\n", "\n    "))
 
@@ -402,6 +545,10 @@ def main():
     lines = ["# %s reflection %s\n" % (instr, _now_et().strftime("%Y-%m-%d"))]
     lines.append("## Summary\n```\n%s\n```\n" % json.dumps(summ, indent=2))
     lines.append("## Failure analysis (winners vs losers)\n" + "".join("- %s\n" % f for f in fail_lines))
+    lines.append("\n## Repeated mistakes (shadow-gate feed)\n" + "".join("- %s\n" % r for r in repeat_lines))
+    if roster_lines:
+        lines.append("\n## Roster health (trailing vs benchmark -- actions)\n"
+                     + "".join("- %s\n" % r for r in roster_lines))
     lines.append("\n## Observations (confirmed)\n" + "".join("- %s\n" % l for l in lessons))
     if watches:
         lines.append("\n## Watch (low sample)\n" + "".join("- %s\n" % w for w in watches))

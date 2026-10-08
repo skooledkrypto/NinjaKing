@@ -171,7 +171,7 @@ try:
     cur  = conn.cursor()
     cur.execute("SELECT COUNT(*) FROM signals")
     print(f"  Total signals logged: {cur.fetchone()[0]}")
-    cur.execute("SELECT COUNT(*) FROM trades")
+    cur.execute("SELECT COUNT(*) FROM trades WHERE status != 'PARTIAL_CLOSE'")
     print(f"  Total trades logged:  {cur.fetchone()[0]}")
     cur.execute("SELECT COUNT(*) FROM daily_stats")
     print(f"  Daily stat rows:      {cur.fetchone()[0]}")

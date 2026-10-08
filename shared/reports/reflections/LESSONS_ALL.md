@@ -1,0 +1,38 @@
+# ALL LESSONS LEDGER (journal-derived; test before trusting)
+- [2026-07-31] Expectancy -0.354R / $-82.24 per trade over 9 trades (PF 0.30, WR 33.3%).
+- [2026-07-31] Exit mix: 0 TP / 5 STOP / 2 FLAT-or-manual. TP:STOP = 0.00.
+- [2026-07-31] Best session by R: NY_OPEN (-0.0R); worst: PRE_NY (-3.1R). BACKTEST session gating.
+- [2026-08-04] Expectancy -0.447R / $-81.05 per trade over 10 trades (PF 0.28, WR 30.0%).
+- [2026-08-04] NET-NEGATIVE SHORT -> BACKTEST a SHORT-only filter. SHORT: 8 trades, -4.2R total, WR 25.0%.
+- [2026-08-04] Exit mix: 0 TP / 5 STOP / 3 FLAT-or-manual. TP:STOP = 0.00.
+- [2026-08-06] Expectancy -0.592R / $-73.44 per trade over 13 trades (PF 0.25, WR 23.1%).
+- [2026-08-06] NET-NEGATIVE SHORT -> BACKTEST a SHORT-only filter. SHORT: 11 trades, -7.5R total, WR 18.2%.
+- [2026-08-06] Exit mix: 0 TP / 8 STOP / 3 FLAT-or-manual. TP:STOP = 0.00.
+- [2026-08-06] Best session by R: NY_OPEN (-0.0R); worst: PRE_NY (-5.3R). BACKTEST session gating.
+- [2026-08-06] Entries above_vwap are net -7.5R (n=10) -> test a VWAP-side filter.
+- [2026-08-06] Max consecutive losses = 4 -> confirm sizing survives this streak (DD > exits, per edge findings).
+- [2026-08-12] Expectancy -0.627R / $-72.30 per trade over 14 trades (PF 0.23, WR 21.4%).
+- [2026-08-12] Exit mix: 0 TP / 9 STOP / 3 FLAT-or-manual. TP:STOP = 0.00.
+- [2026-08-12] Max consecutive losses = 5 -> confirm sizing survives this streak (DD > exits, per edge findings).
+- [2026-08-13] Expectancy -0.772R / $-85.94 per trade over 17 trades (PF 0.33, WR 23.5%).
+- [2026-08-13] Exit mix: 0 TP / 9 STOP / 6 FLAT-or-manual. TP:STOP = 0.00.
+- [2026-08-13] Best session by R: LONDON (-0.5R); worst: NY_OPEN (-6.0R). BACKTEST session gating.
+- [2026-08-13] Max consecutive losses = 6 -> confirm sizing survives this streak (DD > exits, per edge findings).
+- [2026-08-17] Expectancy -0.786R / $-84.37 per trade over 18 trades (PF 0.32, WR 22.2%).
+- [2026-08-17] Exit mix: 0 TP / 10 STOP / 6 FLAT-or-manual. TP:STOP = 0.00.
+- [2026-08-17] Best session by R: LONDON (-0.5R); worst: NY_OPEN (-7.0R). BACKTEST session gating.
+- [2026-08-17] Entries below_vwap are net -6.7R (n=8) -> test a VWAP-side filter.
+- [2026-08-19] Expectancy -0.713R / $-77.63 per trade over 19 trades (PF 0.34, WR 26.3%).
+- [2026-08-19] NET-NEGATIVE LONG -> BACKTEST a LONG-only filter. LONG: 8 trades, -6.1R total, WR 37.5%.
+- [2026-08-19] Exit mix: 0 TP / 10 STOP / 7 FLAT-or-manual. TP:STOP = 0.00.
+- [2026-08-19] Best session by R: LONDON (-0.5R); worst: NY_OPEN (-6.4R). BACKTEST session gating.
+- [2026-08-19] Entries below_vwap are net -6.1R (n=9) -> test a VWAP-side filter.
+- [2026-08-19] Expectancy -0.728R / $-79.05 per trade over 20 trades (PF 0.33, WR 25.0%).
+- [2026-08-19] NET-NEGATIVE SHORT -> BACKTEST a SHORT-only filter. SHORT: 12 trades, -8.5R total, WR 16.7%.
+- [2026-08-19] Exit mix: 0 TP / 11 STOP / 7 FLAT-or-manual. TP:STOP = 0.00.
+- [2026-08-19] Entries above_vwap are net -8.5R (n=11) -> test a VWAP-side filter.
+- [2026-08-20] Expectancy -1.027R / $-95.69 per trade over 21 trades (PF 0.28, WR 23.8%).
+- [2026-08-20] NET-NEGATIVE LONG -> BACKTEST a LONG-only filter. LONG: 9 trades, -13.1R total, WR 33.3%.
+- [2026-08-20] Exit mix: 0 TP / 11 STOP / 8 FLAT-or-manual. TP:STOP = 0.00.
+- [2026-08-20] Best session by R: LONDON (-0.5R); worst: NY_OPEN (-13.4R). BACKTEST session gating.
+- [2026-08-20] Entries below_vwap are net -13.1R (n=10) -> test a VWAP-side filter.

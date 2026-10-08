@@ -204,25 +204,29 @@ def write_signal(
     if os.path.exists(filled_path):
         os.remove(filled_path)
 
-    # Stop-distance cap: floor 25pt (captures the validated 20-25pt bucket --
-    # PF 2.94 in shared/reports/dynamic_stop_cap_research.md), scales with
-    # ATR*0.6, ceiling at MAX_NT8_STOP_POINTS=40 (matches NT8 layer and the
-    # validated backtest). Do NOT lower the floor below 25pt.
+    # Stop-distance cap: instrument-agnostic CORRUPTION guard (per-trade dollar
+    # risk is already bounded by RISK_PCT sizing upstream). Cap in ATR multiples
+    # -- MAX_STOP_ATR_MULT * ATR -- so it scales with each instrument's price
+    # scale instead of an absolute points value tuned for MCL. Falls back to a
+    # price-percentage cap when ATR is unavailable. See config.py for the why.
+    from config import MAX_STOP_ATR_MULT, MAX_STOP_PCT
     stop_distance = abs(entry_price - stop_loss)
     _atr          = float(atr_m5) if atr_m5 else 0.0
-    dynamic_cap   = (
-        min(float(MAX_NT8_STOP_POINTS), max(25.0, _atr * 0.6))
-        if _atr > 0 else float(MAX_NT8_STOP_POINTS)
-    )
+    if _atr > 0:
+        dynamic_cap = _atr * float(MAX_STOP_ATR_MULT)
+        cap_basis   = "%.1fx ATR" % float(MAX_STOP_ATR_MULT)
+    else:
+        dynamic_cap = abs(entry_price) * float(MAX_STOP_PCT)
+        cap_basis   = "%.2f%% price (ATR n/a)" % (float(MAX_STOP_PCT) * 100.0)
     log.info(
-        "Stop distance: %.1fpts (ATR=%.1f, dynamic_cap=%.0f) entry=%.2f stop=%.2f",
-        stop_distance, _atr, dynamic_cap, entry_price, stop_loss,
+        "Stop distance: %.1fpts (ATR=%.1f, dynamic_cap=%.1f [%s]) entry=%.2f stop=%.2f",
+        stop_distance, _atr, dynamic_cap, cap_basis, entry_price, stop_loss,
     )
     if stop_distance > dynamic_cap:
         result["status"] = "ERROR"
         result["error"]  = (
-            "Stop %.1fpts > dynamic cap %.0fpts at ATR=%.1f — REJECTED (entry=%.2f stop=%.2f)"
-            % (stop_distance, dynamic_cap, _atr, entry_price, stop_loss)
+            "Stop %.1fpts > cap %.1fpts (%s) at ATR=%.1f — REJECTED (entry=%.2f stop=%.2f)"
+            % (stop_distance, dynamic_cap, cap_basis, _atr, entry_price, stop_loss)
         )
         log.error("!!! TRADE REJECTED: %s", result["error"])
         return result

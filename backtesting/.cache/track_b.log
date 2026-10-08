@@ -1,0 +1,22 @@
+====================================================================================================
+  TRACK B STRATEGY SEARCH -- sweep vs breakout vs vwap-reversion
+  2x/3R exit, realistic costs, 5-fold WF. ROBUST = n>=40, folds+ >=66%%, totalR>0, t>1.5
+====================================================================================================
+
+  === CL ===
+    SWEEP     n=353 (11.7/mo) WR=39% exp=+0.25R t=+2.47 folds+=3/5 -> ROBUST
+    BREAKOUT  n=612 (20.2/mo) WR=33% exp=+0.05R t=+0.72 folds+=3/5 -> reject
+    VWAPREV   n=3149(104.2/mo) WR=32% exp=-0.04R t=-1.19 folds+=2/5 -> reject
+  GC   no spec
+  NQ   no spec
+
+  === YM ===
+    SWEEP     n=412 (13.6/mo) WR=39% exp=+0.35R t=+3.64 folds+=4/5 -> ROBUST
+    BREAKOUT  n=664 (22.0/mo) WR=33% exp=+0.08R t=+1.14 folds+=4/5 -> reject
+    VWAPREV   n=3074(101.7/mo) WR=30% exp=-0.06R t=-1.97 folds+=2/5 -> reject
+
+====================================================================================================
+  ROBUST strategy/instrument combos (ranked by t):
+    SWEEP     on YM    t=+3.64 exp=+0.35R 13.6/mo folds+=4/5
+    SWEEP     on CL    t=+2.47 exp=+0.25R 11.7/mo folds+=3/5
+====================================================================================================

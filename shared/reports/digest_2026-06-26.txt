@@ -1,0 +1,70 @@
+
+==================================================================
+  N I N J A K I N G  --  Post-Session Digest  --  2026-06-26
+  Generated: 2026-06-26 12:02:11 EDT
+==================================================================
+
+================================================================
+  SLIPPAGE                              (intended vs actual fill)
+================================================================
+  No fills today — slippage N/A
+
+================================================================
+  TRUE EXECUTION COUNTS                                (funnel)
+================================================================
+  A+ setups scored (>= threshold)  : 0
+  AI called (unique setups)         : 0
+  AI NO_GO                          : 0
+    - cached NO_GO (same setup)     : 0
+    - timing cooldown holdoff       : 0
+  AI GO                             : 0
+  LOST GOs (GO -> execution fail)   : 0
+  Signals written to bridge         : 0
+  FILLS CONFIRMED by NT8            : 0
+  >> ZERO setups reached threshold
+
+================================================================
+  PER-TRADE RESULT
+================================================================
+  No closed trades on 2026-06-26
+
+================================================================
+  BALANCE RECONCILIATION
+================================================================
+  Balance source       : account_state DB  (written by MFFUCompliance)
+  Prior session        : 2026-06-25  balance=$49,887.05
+  Today (2026-06-26)  : balance=$49,887.05  daily_pnl=+0.00
+  Balance delta        : +0.00
+  Fills logged (trades DB)  : 0 trade(s)  P&L sum=+0.00 (all legs)
+  Fills logged (NT8 bridge) : 0
+
+  Reconciliation       : OK -- balance delta matches fills P&L
+
+================================================================
+  EVAL HEALTH                         (TradeDay $50k FastPass)
+================================================================
+  Balance              : $49,887.05
+  DD floor (config)    : $48,000.00  (cushion: +1887.05)
+  EOD trailing floor   : $48,000.00  (ratchets up with balance)
+  Daily P&L            : +0.00
+  Daily kill headroom  : 800.00 before $800 stop
+  Eval P&L (total)     : +0.00  (0.0% of $3,000.00 target)
+  Days traded          : 1 / 3 required
+  Consistency          : 0.0% of eval P&L from one day (max 45%)
+
+================================================================
+  OVERNIGHT INTEGRITY
+================================================================
+  Heartbeat MNQ   : OK       -- 1s ago
+  Heartbeat MES   : STALE    -- 334847s old  *** CHECK NT8 ***
+  OnBarUpdate MNQ : OK       -- 4s ago
+  OnBarUpdate MES : STALE    -- 334932s old (timer also stale -- strategy disabled)
+  NT8 MNQ  pos    : FLAT   (contracts=0   as of 2026-06-26 09:02:07)
+  NT8 MES  pos    : FLAT   (contracts=0   as of 2026-06-22 12:00:00)
+  Flatten requested  : 2026-06-24 01:43:45
+  Restricted events  : none scheduled for 2026-06-26
+  Scan errors        : none
+  NT8 errors         : log not found -- v8 ran cleanly (log only written on file-write errors)
+  Notable scan stages: H4_NEUTRAL=2509
+
+  [end of digest]

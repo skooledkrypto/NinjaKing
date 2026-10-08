@@ -1,0 +1,13 @@
+direction=FLAT
+contracts=0
+entry=0.00
+stop=0.00
+tp1=0.00
+tp2=0.00
+tp3=0.00
+breakeven=false
+tp1_hit=false
+tp2_hit=false
+unrealized_pnl=0.00
+current_price=62670.00
+updated_at=2026-07-31 09:25:26

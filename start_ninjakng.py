@@ -38,24 +38,31 @@ def actlog(msg):
 
 
 def _check_strategy_heartbeat():
-    """Return (ok, message). ok=False if any instrument heartbeat is missing or stale."""
+    """Return (ok, message). Checks per-instrument heartbeat files only.
+    MES is skipped entirely when MES_ENABLED is False."""
     try:
-        from config import BASE_DIR
+        from config import BASE_DIR, MES_ENABLED
         sig_dir = os.path.join(BASE_DIR, "shared", "signals")
         results = []
         all_ok = True
-        for inst in ("MNQ", "MES"):
+
+        instruments = ["MNQ"] + (["MES"] if MES_ENABLED else [])
+        for inst in instruments:
             hb_path = os.path.join(sig_dir, "strategy_heartbeat_%s.txt" % inst)
-            if not os.path.exists(hb_path):
-                results.append("%s: not found" % inst)
-                all_ok = False
-            else:
+            if os.path.exists(hb_path):
                 age = time.time() - os.path.getmtime(hb_path)
                 if age > 120:
                     results.append("%s: %.0fs old (>2 min)" % (inst, age))
                     all_ok = False
                 else:
                     results.append("%s: ok (%.0fs ago)" % (inst, age))
+            else:
+                results.append("%s: not found" % inst)
+                all_ok = False
+
+        if not MES_ENABLED:
+            results.append("MES: skipped (MES_ENABLED=False)")
+
         return all_ok, " | ".join(results)
     except Exception as e:
         return False, "heartbeat check error: %s" % str(e)
@@ -196,6 +203,127 @@ def _classify_ai_rejection(reasoning):
     return "structural"
 
 
+def _register_nt8_async_poll(signal, ctx):
+    """
+    Wire callbacks for a PENDING_NT8 signal so the bridge poller can
+    resolve a late NT8 ack without blocking the scanner.
+
+    ctx must contain: db_path, signal_source (SWEEP/EMA_BOUNCE), instr,
+    direction, contracts, entry_price, stop_loss, tp1, tp2, tp3,
+    confluence_score, grade, ai_decision, ai_confidence, ai_reasoning,
+    pattern_type, session, vwap_distance, market_regime, paper_trading,
+    atr_m5, fingerprint, taken_setups, signals_dir.
+
+    On_filled queues the fill payload to nt8_bridge -- the main loop drains
+    it into the correct trade_manager next cycle. DB writes happen on the
+    poller thread (sqlite is safe with separate connections).
+    On rejected/expired the fingerprint is blacklisted so it can't re-fire.
+    """
+    from config import NT8_FILL_POLL_SECS
+    from execution.nt8_bridge import register_pending, queue_async_fill
+    from monitoring.logger import log_trade_open
+
+    sid = signal["signal_id"]
+    fp  = ctx["fingerprint"]
+
+    def _on_filled(signal_id, fill_price):
+        # DB write -- happens on poller thread; sqlite opens its own connection
+        try:
+            log_trade_open(ctx["db_path"], {
+                "trade_id":         signal_id,
+                "signal_id":        signal_id,
+                "instrument":       ctx["instr"],
+                "direction":        ctx["direction"],
+                "quantity":         ctx["contracts"],
+                "entry_price":      fill_price,
+                "entry_time":       datetime.now(pytz.utc).astimezone(EASTERN).strftime(
+                                        "%Y-%m-%d %H:%M:%S"),
+                "stop_loss":        ctx["stop_loss"],
+                "tp1":              ctx["tp1"],
+                "tp2":              ctx["tp2"],
+                "tp3":              ctx["tp3"],
+                "confluence_score": ctx["confluence_score"],
+                "grade":            ctx["grade"],
+                "ai_decision":      ctx["ai_decision"],
+                "ai_confidence":    ctx["ai_confidence"],
+                "ai_reasoning":     str(ctx.get("ai_reasoning", ""))[:500],
+                "session":          ctx["session"],
+                "pattern_type":     ctx["pattern_type"],
+                "vwap_distance":    ctx.get("vwap_distance"),
+                "market_regime":    ctx.get("market_regime"),
+                "paper_trade":      1 if ctx["paper_trading"] else 0,
+                "signal_source":    ctx["signal_source"],
+            })
+        except Exception as e:
+            log.error("Async fill DB write FAILED for %s: %s", signal_id, str(e))
+
+        # Best-effort entry-fill slippage record
+        try:
+            from execution.fill_tracker import log_entry_fill as _log_fill
+            _log_fill(
+                ctx["db_path"],
+                signal_id=signal_id,
+                intended_price=ctx["entry_price"],
+                actual_fill=fill_price,
+                instrument=ctx["instr"],
+                direction=ctx["direction"],
+                contracts=ctx["contracts"],
+                session=ctx["session"],
+                signal_source=ctx["signal_source"],
+                atr_m5=ctx.get("atr_m5"),
+                fill_time=datetime.now(pytz.utc).astimezone(EASTERN).strftime("%Y-%m-%d %H:%M:%S"),
+            )
+        except Exception as e:
+            log.warning("Async fill_tracker log failed (non-fatal): %s", str(e))
+
+        # Hand the position to the main loop for trade_manager registration.
+        # We CANNOT touch trade_manager.positions from this thread.
+        queue_async_fill({
+            "signal_id":   signal_id,
+            "fingerprint": fp,
+            "instr":       ctx["instr"],
+            "direction":   ctx["direction"],
+            "fill_price":  fill_price,
+            "stop_loss":   ctx["stop_loss"],
+            "tp1":         ctx["tp1"],
+            "tp2":         ctx["tp2"],
+            "tp3":         ctx["tp3"],
+            "contracts":   ctx["contracts"],
+            "session":     ctx["session"],
+            "paper_mode":  ctx["paper_trading"],
+            "source":      ctx["signal_source"],
+        })
+
+        actlog("NT8 LATE FILL — %dx %s %s @ %.0f  (signal %s recovered after sync timeout)" % (
+            ctx["contracts"], ctx["instr"], ctx["direction"], fill_price, signal_id))
+
+    def _on_rejected(signal_id, detail):
+        # Bridge rejected the late pickup (most likely STALE). Blacklist the
+        # fingerprint so the scanner doesn't try the same setup again.
+        ts = ctx.get("taken_setups")
+        if ts is not None and fp is not None:
+            ts.add(fp)
+        actlog("NT8 LATE REJECT — %s: %s (fingerprint blacklisted)" % (signal_id, detail))
+
+    def _on_expired(signal_id, detail):
+        # NT8 never picked it up before the async poll deadline.
+        ts = ctx.get("taken_setups")
+        if ts is not None and fp is not None:
+            ts.add(fp)
+        actlog("NT8 ASYNC EXPIRED — %s: %s (fingerprint blacklisted)" % (signal_id, detail))
+
+    register_pending(
+        signal_id   = sid,
+        fingerprint = fp,
+        instr       = ctx["instr"],
+        signals_dir = ctx["signals_dir"],
+        poll_secs   = NT8_FILL_POLL_SECS,
+        on_filled   = _on_filled,
+        on_rejected = _on_rejected,
+        on_expired  = _on_expired,
+    )
+
+
 def _run_scan_cycle(compliance, trade_manager, paper_mode, scan_count, instrument="MNQ",
                     taken_setups=None, grade_counts=None, in_kill_zone_flag=False,
                     ai_nogo_setups=None, ai_timing_cooldowns=None, stale_fvg_cache=None):
@@ -218,6 +346,7 @@ def _run_scan_cycle(compliance, trade_manager, paper_mode, scan_count, instrumen
     from execution.signal_writer import write_signal
     from execution.trade_manager import TradePosition
     from monitoring import scan_log
+    from monitoring.logger import update_signal_outcome
 
     rec   = scan_log.new_record()
     instr = instrument.upper()
@@ -246,6 +375,16 @@ def _run_scan_cycle(compliance, trade_manager, paper_mode, scan_count, instrumen
         rec.update(stage="LOSS_PAUSE", skip_reason="Consecutive loss cooldown active")
         return False, "LOSS_PAUSE", rec
 
+    # PRE-FLIGHT: session trade cap (unattended overnight safety)
+    from config import MAX_SESSION_TRADES as _MAX_ST
+    if _MAX_ST > 0 and grade_counts is not None and grade_counts.get("aplus_taken", 0) >= _MAX_ST:
+        msg = "Session cap: %d/%d trades taken — no further entries this session" % (
+            grade_counts["aplus_taken"], _MAX_ST)
+        rec.update(stage="SESSION_TRADE_CAP", skip_reason=msg)
+        if in_kill_zone_flag:
+            actlog("SESSION CAP: %s" % msg)
+        return False, "SESSION_TRADE_CAP", rec
+
     # PRE-FLIGHT: max open positions per instrument
     if trade_manager and trade_manager.get_open_count() >= MAX_OPEN_POSITIONS:
         rec.update(stage="MAX_POSITIONS",
@@ -258,6 +397,15 @@ def _run_scan_cycle(compliance, trade_manager, paper_mode, scan_count, instrumen
         rec.update(stage="MFFU_BLOCKED", skip_reason=mffu_msg)
         actlog("DAILY LOSS LIMIT — trading halted: %s" % mffu_msg)
         return False, "MFFU_BLOCKED", rec
+
+    # PRE-FLIGHT: restricted event blackout (TradeDay compliance -- fail-safe blocks)
+    from data.restricted_events import is_restricted_blackout
+    r_blocked, r_reason = is_restricted_blackout()
+    if r_blocked:
+        rec.update(stage="RESTRICTED_EVENT", skip_reason=r_reason)
+        if in_kill_zone_flag:
+            actlog("RESTRICTED EVENT BLACKOUT — %s" % r_reason)
+        return False, "RESTRICTED_EVENT", rec
 
     # PRE-FLIGHT: news blackout
     blackout, event_name, _ = is_news_blackout()
@@ -311,9 +459,393 @@ def _run_scan_cycle(compliance, trade_manager, paper_mode, scan_count, instrumen
     rec["sweep_detected"] = any(s.get("sweep", {}).get("detected") for s in setups)
 
     if not setups:
+        # ── EMA BOUNCE FALLBACK ────────────────────────────────────────────────
+        from config import EMA_BOUNCE_ENABLED as _EB_ENABLED
+        if not _EB_ENABLED:
+            rec.update(stage="NO_SETUP",
+                       skip_reason="No sweep; EMA_BOUNCE disabled (EMA_BOUNCE_ENABLED=False -- shelved pending validation)")
+            return False, "NO_SETUP", rec
+        # When no sweep is found, attempt an EMA20 retest in the H4 bias direction.
+        from analysis.ema_bounce_scanner import scan_ema_bounce, EMA_BOUNCE_THRESHOLD
+        _eb_setups = scan_ema_bounce(df_m5, tech, h4_bias)
+
+        if _eb_setups:
+            for _eb in _eb_setups:
+                if not _eb.get("confluence_proceed"):
+                    continue
+
+                _eb_score = _eb.get("confluence_score", 60)
+                _eb_dir   = _eb["direction"]
+                _eb_level = int(_eb.get("ema_level", 0))
+                _eb_fp    = (instr, "EMA_BOUNCE", _eb_level)
+                _eb_grade = "A+" if _eb_score >= EMA_BOUNCE_THRESHOLD else "B"
+
+                can_trade_eb, mffu_msg_eb, _ = compliance.check_all()
+                if not can_trade_eb:
+                    rec.update(stage="MFFU_BLOCKED", skip_reason=mffu_msg_eb,
+                               best_score=_eb_score, best_grade=_eb_grade)
+                    actlog("DAILY LOSS LIMIT — trading halted: %s" % mffu_msg_eb)
+                    return False, "MFFU_BLOCKED", rec
+
+                # Structural AI cache (30-min block)
+                if ai_nogo_setups is not None and _eb_fp in ai_nogo_setups:
+                    _exp = ai_nogo_setups[_eb_fp]
+                    if time.time() < _exp:
+                        _ml = int((_exp - time.time()) / 60) + 1
+                        log.info("EMA_BOUNCE cached structural: %s @%d %dm -- skip",
+                                 instr, _eb_level, _ml)
+                        rec.update(stage="AI_NOGO_CACHED",
+                                   skip_reason="EMA_BOUNCE cached rejection %dm remaining" % _ml)
+                        continue
+                    else:
+                        del ai_nogo_setups[_eb_fp]
+
+                # Timing cooldown (5-min block)
+                if ai_timing_cooldowns is not None and _eb_fp in ai_timing_cooldowns:
+                    _elapsed   = time.time() - ai_timing_cooldowns[_eb_fp]
+                    _remaining = 300.0 - _elapsed
+                    if _remaining > 0:
+                        _ml = int(_remaining / 60) + 1
+                        rec.update(stage="AI_TIMING_COOLDOWN",
+                                   skip_reason="EMA_BOUNCE timing cooldown %dm" % _ml)
+                        continue
+                    else:
+                        del ai_timing_cooldowns[_eb_fp]
+
+                # Stale entry check — price moved too far from EMA level
+                _eb_entry_px  = float(_eb["entry_fvg"]["entry_price"])
+                _eb_live_p    = float(df_m5.iloc[-1]["close"])
+                _eb_gap       = abs(_eb_live_p - _eb_entry_px)
+                _eb_maxgap    = max(15.0, _atr_now * 0.75)
+                if _eb_gap > _eb_maxgap:
+                    log.info("EMA_BOUNCE stale: price %.2f gap %.1f pts (max %.1f) -- skip",
+                             _eb_live_p, _eb_gap, _eb_maxgap)
+                    if stale_fvg_cache is not None and _eb_fp not in stale_fvg_cache:
+                        stale_fvg_cache[_eb_fp] = time.time() + 300.0
+                    rec.update(stage="STALE_FVG",
+                               skip_reason="EMA_BOUNCE: live %.2f gap %.1f pts from entry %.2f" % (
+                                   _eb_live_p, _eb_gap, _eb_entry_px))
+                    continue
+
+                actlog("%s EMA BOUNCE %s  entry=%.2f stop=%.2f  score=%d — sending to AI" % (
+                    instr, _eb_dir, _eb_entry_px,
+                    float(_eb["entry_fvg"]["stop_loss"]), _eb_score))
+
+                _eb_signal_pkg = {
+                    "h4_bias":      h4_bias,
+                    "h1_analysis":  h1_aln,
+                    "m5_setup":     _eb,
+                    "tech_context": tech,
+                    "mffu_status":  mffu_status,
+                    "confluence": {
+                        "total_score":       _eb_score,
+                        "grade":             _eb_grade,
+                        "session_threshold": EMA_BOUNCE_THRESHOLD,
+                        "size_multiplier":   session_info.get("size_multiplier", 1.0),
+                        "proceed":           True,
+                    },
+                    "session": session_info,
+                }
+
+                _pending_sid_eb = None
+                try:
+                    from monitoring.logger import log_signal
+                    _pending_sid_eb = "NK_EB_%s" % uuid.uuid4().hex[:12].upper()
+                    log_signal(DB_PATH, {
+                        "signal_id":        _pending_sid_eb,
+                        "timestamp":        datetime.now(pytz.utc).astimezone(EASTERN).strftime(
+                                                "%Y-%m-%d %H:%M:%S"),
+                        "instrument":       instr,
+                        "direction":        _eb_dir,
+                        "confluence_score": _eb_score,
+                        "grade":            _eb_grade,
+                        "session":          session_info.get("zone_name", "NY_OPEN"),
+                        "h4_bias":          h4_bias.get("bias", "N/A"),
+                        "h1_ob_present":    int(h1_aln.get("ob_present", False)),
+                        "h1_fvg_present":   int(h1_aln.get("fvg_present", False)),
+                        "m5_sweep":         0,
+                        "m5_orb_sweep":     0,
+                        "m5_displacement":  0,
+                        "vwap_distance":    tech.get("vwap_distance", None),
+                        "atr_value":        tech.get("atr_m5", None),
+                        "ai_decision":      "PENDING",
+                        "ai_confidence":    None,
+                        "ai_reasoning":     None,
+                        "trade_taken":      0,
+                        "skip_reason":      "EMA_BOUNCE_AI_PENDING",
+                        "breakdown":        json.dumps({"ema_level": _eb.get("ema_level", 0),
+                                                        "score": _eb_score}),
+                        "signal_source":    "EMA_BOUNCE",
+                    })
+                except Exception as _el:
+                    log.warning("log_signal (ema_bounce) failed: %s", str(_el))
+
+                _eb_ai = get_ai_decision(_eb_signal_pkg)
+                rec["ai_called"]     = True
+                rec["ai_decision"]   = _eb_ai.get("decision", "N/A")
+                rec["ai_confidence"] = _eb_ai.get("confidence", 0)
+                rec["best_score"]    = _eb_score
+                rec["best_grade"]    = _eb_grade
+
+                actlog("EMA_BOUNCE AI: %s confidence=%d%%" % (
+                    _eb_ai["decision"], _eb_ai.get("confidence", 0)))
+
+                if _eb_ai["decision"] != "GO":
+                    _eb_rsn  = str(_eb_ai.get("reasoning", ""))
+                    _eb_rtyp = _classify_ai_rejection(_eb_rsn)
+                    if _eb_rtyp == "timing":
+                        if ai_timing_cooldowns is not None:
+                            ai_timing_cooldowns[_eb_fp] = time.time()
+                        rec.update(stage="AI_NOGO",
+                                   skip_reason="EMA_BOUNCE AI=%s conf=%d (timing): %s" % (
+                                       _eb_ai["decision"], _eb_ai["confidence"], _eb_rsn[:80]))
+                    else:
+                        if ai_nogo_setups is not None:
+                            ai_nogo_setups[_eb_fp] = time.time() + 1800
+                        rec.update(stage="AI_NOGO",
+                                   skip_reason="EMA_BOUNCE AI=%s conf=%d (structural): %s" % (
+                                       _eb_ai["decision"], _eb_ai["confidence"], _eb_rsn[:80]))
+                    update_signal_outcome(DB_PATH, _pending_sid_eb, _eb_ai["decision"],
+                                          rec.get("skip_reason", ""),
+                                          ai_confidence=_eb_ai.get("confidence"),
+                                          ai_reasoning=_eb_rsn[:500])
+                    continue
+
+                if _eb_ai["confidence"] < AI_CONFIDENCE_THRESHOLD * 100:
+                    rec.update(stage="LOW_CONFIDENCE",
+                               skip_reason="EMA_BOUNCE AI conf=%d < threshold %d" % (
+                                   _eb_ai["confidence"], int(AI_CONFIDENCE_THRESHOLD * 100)))
+                    update_signal_outcome(DB_PATH, _pending_sid_eb, "LOW_CONFIDENCE",
+                                          rec.get("skip_reason", ""),
+                                          ai_confidence=_eb_ai.get("confidence"),
+                                          ai_reasoning=str(_eb_ai.get("reasoning", ""))[:500])
+                    continue
+
+                _eb_fvg = _eb["entry_fvg"]
+                risk = calculate_position_size(
+                    compliance.starting_balance + compliance.eval_total_pnl,
+                    _eb_fvg["entry_price"],
+                    _eb_fvg["stop_loss"],
+                    tech.get("atr_m5", 10),
+                    _eb_score,
+                    _eb_dir,
+                    session_info,
+                    mffu_status,
+                    instrument=instr,
+                )
+
+                if risk["contracts"] < 1:
+                    _stop_d = abs(_eb_fvg["entry_price"] - _eb_fvg["stop_loss"])
+                    _cap    = (min(float(MAX_STOP_POINTS), max(25.0, _atr_now * 0.6))
+                               if _atr_now > 0 else float(MAX_STOP_POINTS))
+                    if _stop_d > _cap:
+                        actlog("EMA_BOUNCE STOP_TOO_WIDE: %.1fpts > cap %.1fpts" % (_stop_d, _cap))
+                        rec.update(stage="STOP_TOO_WIDE",
+                                   skip_reason="EMA_BOUNCE stop %.1fpts > cap %.1fpts" % (_stop_d, _cap))
+                    else:
+                        rec.update(stage="NO_FVG",
+                                   skip_reason="EMA_BOUNCE risk calc returned 0 contracts")
+                    update_signal_outcome(DB_PATH, _pending_sid_eb, rec.get("stage", ""),
+                                          rec.get("skip_reason", ""))
+                    continue
+
+                # Validation-phase guardrail: cap EMA bounce at small size until live fills confirm
+                from config import EMA_BOUNCE_MAX_CONTRACTS as _EB_MAX_C
+                if risk["contracts"] > _EB_MAX_C:
+                    log.info("EMA_BOUNCE: capping %d→%d contracts [EMA_BOUNCE_MAX_CONTRACTS]",
+                             risk["contracts"], _EB_MAX_C)
+                    risk["contracts"] = _EB_MAX_C
+
+                _eb_ep_r = round(float(_eb_fvg["entry_price"]), 1)
+                _eb_sl_r = round(float(_eb_fvg["stop_loss"]), 1)
+                _eb_setup_fp = (instr, _eb_dir, _eb_ep_r, _eb_sl_r)
+                if taken_setups is not None and _eb_setup_fp in taken_setups:
+                    rec.update(stage="DUPLICATE_SETUP",
+                               skip_reason="EMA_BOUNCE already entered %s %s @ %.1f" % (
+                                   instr, _eb_dir, _eb_ep_r))
+                    update_signal_outcome(DB_PATH, _pending_sid_eb, "DUPLICATE_SETUP",
+                                          rec.get("skip_reason", ""))
+                    continue
+
+                actlog("EMA_BOUNCE sized: %dx %s %s @ %.0f  SL: %.0f  TP1: %.0f" % (
+                    risk["contracts"], instr, _eb_dir,
+                    _eb_fvg["entry_price"], _eb_fvg["stop_loss"], risk["tp1_price"]))
+
+                signal = write_signal(
+                    direction=_eb_dir,
+                    contracts=risk["contracts"],
+                    entry_price=_eb_fvg["entry_price"],
+                    stop_loss=_eb_fvg["stop_loss"],
+                    tp1=risk["tp1_price"],
+                    tp2=risk["tp2_price"],
+                    tp3=risk["tp3_price"],
+                    paper_trading=paper_mode,
+                    instrument=instr,
+                    atr_m5=tech.get("atr_m5", 0),
+                )
+
+                if signal.get("status") == "BLACKOUT":
+                    log.info("EMA_BOUNCE bridge blackout — previous NT8 signal pending; skip cycle")
+                    rec.update(stage="BRIDGE_BLACKOUT",
+                               skip_reason="EMA_BOUNCE: previous PENDING_NT8 still resolving")
+                    # v12 item 4: AI said GO -- preserve so digest counts lost GO.
+                    update_signal_outcome(DB_PATH, _pending_sid_eb, "GO",
+                                          "LOST_GO|BRIDGE_BLACKOUT: " + rec.get("skip_reason", ""),
+                                          ai_confidence=_eb_ai.get("confidence"),
+                                          ai_reasoning=str(_eb_ai.get("reasoning", ""))[:500],
+                                          trade_taken=0)
+                    continue
+
+                if signal.get("status") == "PENDING_NT8":
+                    log.warning("EMA_BOUNCE NT8 sync timeout — async poll engaged")
+                    actlog("EMA_BOUNCE NT8 sync timeout — async poll engaged for up to %ds" % (
+                        __import__("config").NT8_FILL_POLL_SECS))
+                    _register_nt8_async_poll(signal, {
+                        "db_path":          DB_PATH,
+                        "signal_source":    "EMA_BOUNCE",
+                        "instr":            instr,
+                        "direction":        _eb_dir,
+                        "contracts":        risk["contracts"],
+                        "entry_price":      _eb_fvg["entry_price"],
+                        "stop_loss":        _eb_fvg["stop_loss"],
+                        "tp1":              risk["tp1_price"],
+                        "tp2":              risk["tp2_price"],
+                        "tp3":              risk["tp3_price"],
+                        "confluence_score": _eb_score,
+                        "grade":            _eb_grade,
+                        "ai_decision":      _eb_ai["decision"],
+                        "ai_confidence":    _eb_ai["confidence"],
+                        "ai_reasoning":     str(_eb_ai.get("reasoning", "")),
+                        "pattern_type":     "EMA_BOUNCE",
+                        "session":          session_info.get("zone_name", "NY_OPEN"),
+                        "vwap_distance":    tech.get("vwap_distance", None),
+                        "market_regime":    tech.get("market_regime", None),
+                        "paper_trading":    paper_mode,
+                        "atr_m5":           tech.get("atr_m5", None),
+                        "fingerprint":      _eb_setup_fp,
+                        "taken_setups":     taken_setups,
+                        "signals_dir":      os.path.join(PROJECT_ROOT, "shared", "signals"),
+                    })
+                    rec.update(stage="PENDING_NT8",
+                               skip_reason="EMA_BOUNCE NT8 sync timeout — async poll active")
+                    # v12 item 4: GO sent to bridge but no ack -- preserve GO as lost.
+                    update_signal_outcome(DB_PATH, _pending_sid_eb, "GO",
+                                          "LOST_GO|PENDING_NT8: " + rec.get("skip_reason", ""),
+                                          ai_confidence=_eb_ai.get("confidence"),
+                                          ai_reasoning=str(_eb_ai.get("reasoning", ""))[:500],
+                                          trade_taken=0)
+                    continue
+
+                if signal.get("status") == "ERROR":
+                    err = signal.get("error", "Unknown error")
+                    rec.update(stage="EXECUTION_ERROR", skip_reason=err)
+                    actlog("EMA_BOUNCE execution error: %s" % err)
+                    # v12 item 4: AI said GO, execution failed -- record as lost GO.
+                    update_signal_outcome(DB_PATH, _pending_sid_eb, "GO",
+                                          "LOST_GO|EXECUTION_ERROR: " + err,
+                                          ai_confidence=_eb_ai.get("confidence"),
+                                          ai_reasoning=str(_eb_ai.get("reasoning", ""))[:500],
+                                          trade_taken=0)
+                    continue
+
+                fill_price = signal.get("fill_price") or _eb_fvg["entry_price"]
+                actlog("EMA_BOUNCE FILLED — %dx %s %s @ %.0f  SL: %.0f  TP1: %.0f" % (
+                    risk["contracts"], instr, _eb_dir, fill_price,
+                    _eb_fvg["stop_loss"], risk["tp1_price"]))
+
+                from monitoring.logger import log_trade_open
+                try:
+                    log_trade_open(DB_PATH, {
+                        "trade_id":         signal["signal_id"],
+                        "signal_id":        signal["signal_id"],
+                        "instrument":       instr,
+                        "direction":        _eb_dir,
+                        "quantity":         risk["contracts"],
+                        "entry_price":      fill_price,
+                        "entry_time":       datetime.now(pytz.utc).astimezone(EASTERN).strftime(
+                                                "%Y-%m-%d %H:%M:%S"),
+                        "stop_loss":        _eb_fvg["stop_loss"],
+                        "tp1":              risk["tp1_price"],
+                        "tp2":              risk["tp2_price"],
+                        "tp3":              risk["tp3_price"],
+                        "confluence_score": _eb_score,
+                        "grade":            _eb_grade,
+                        "ai_decision":      _eb_ai["decision"],
+                        "ai_confidence":    _eb_ai["confidence"],
+                        "ai_reasoning":     str(_eb_ai.get("reasoning", ""))[:500],
+                        "session":          session_info.get("zone_name", "NY_OPEN"),
+                        "pattern_type":     "EMA_BOUNCE",
+                        "vwap_distance":    tech.get("vwap_distance", None),
+                        "market_regime":    tech.get("market_regime", None),
+                        "paper_trade":      1 if paper_mode else 0,
+                        "signal_source":    "EMA_BOUNCE",
+                    })
+                except Exception as _le:
+                    log.error("log_trade_open (EMA_BOUNCE) FAILED: %s", str(_le))
+                    actlog("DB ERROR: EMA_BOUNCE trade not logged — %s" % str(_le))
+
+                update_signal_outcome(DB_PATH, _pending_sid_eb, _eb_ai["decision"],
+                                      "TRADE_TAKEN",
+                                      ai_confidence=_eb_ai.get("confidence"),
+                                      ai_reasoning=str(_eb_ai.get("reasoning", ""))[:500],
+                                      trade_taken=1)
+
+                try:
+                    from execution.fill_tracker import log_entry_fill as _log_fill_eb
+                    _log_fill_eb(
+                        DB_PATH,
+                        signal_id=signal["signal_id"],
+                        intended_price=_eb_fvg["entry_price"],
+                        actual_fill=fill_price,
+                        instrument=instr,
+                        direction=_eb_dir,
+                        contracts=risk["contracts"],
+                        session=session_info.get("zone_name", "NY_OPEN"),
+                        signal_source="EMA_BOUNCE",
+                        atr_m5=tech.get("atr_m5", None),
+                        fill_time=datetime.now(pytz.utc).astimezone(EASTERN).strftime("%Y-%m-%d %H:%M:%S"),
+                    )
+                except Exception as _fill_err_eb:
+                    log.warning("log_entry_fill (EMA_BOUNCE) failed (non-fatal): %s", str(_fill_err_eb))
+
+                if taken_setups is not None:
+                    taken_setups.add(_eb_setup_fp)
+                if grade_counts is not None:
+                    grade_counts["aplus_taken"] = grade_counts.get("aplus_taken", 0) + 1
+
+                if trade_manager:
+                    pos = TradePosition(
+                        ticket=signal["signal_id"],
+                        signal_id=signal["signal_id"],
+                        direction=_eb_dir,
+                        entry_price=fill_price,
+                        stop_loss=_eb_fvg["stop_loss"],
+                        tp1=risk["tp1_price"],
+                        tp2=risk["tp2_price"],
+                        tp3=risk["tp3_price"],
+                        contracts=risk["contracts"],
+                        paper_trading=paper_mode,
+                        session=session_info.get("zone_name", "NY_OPEN"),
+                        instrument=instr,
+                    )
+                    trade_manager.add_position(pos)
+
+                rec.update(
+                    stage="TRADE_TAKEN",
+                    skip_reason="",
+                    trade_taken=True,
+                    contracts=risk["contracts"],
+                    direction=_eb_dir,
+                    best_score=_eb_score,
+                    best_grade=_eb_grade,
+                )
+                return True, "TRADE_TAKEN", rec
+
+        # No sweep AND no qualifying EMA bounce
         rec.update(stage="NO_SETUPS",
-                   skip_reason="H4 tradeable but no M5 sweep+displacement found")
+                   skip_reason="H4 tradeable but no M5 sweep+displacement or EMA bounce found")
         return False, "NO_SETUPS", rec
+        # ── END EMA BOUNCE FALLBACK ────────────────────────────────────────────
 
     actlog("%s scan — sweep detected! scoring..." % instr)
 
@@ -449,8 +981,10 @@ def _run_scan_cycle(compliance, trade_manager, paper_mode, scan_count, instrumen
                 del ai_timing_cooldowns[ai_fp]
 
         # FIX 4a: log every A+ setup that reaches the AI (audit trail for GO + NOGO)
+        _pending_sid_sweep = None
         try:
             from monitoring.logger import log_signal
+            _pending_sid_sweep = "NK_AI_%s" % uuid.uuid4().hex[:12].upper()
             _raw_bd_ai = confluence.get("breakdown", {})
             _breakdown_ai = {
                 "h4_bias_pts":        (_raw_bd_ai.get("h4_bias_clear", 0) +
@@ -473,7 +1007,7 @@ def _run_scan_cycle(compliance, trade_manager, paper_mode, scan_count, instrumen
             }
             _sweep_type_ai = setup.get("sweep", {}).get("type", "")
             log_signal(DB_PATH, {
-                "signal_id":        "NK_AI_%s" % uuid.uuid4().hex[:12].upper(),
+                "signal_id":        _pending_sid_sweep,
                 "timestamp":        datetime.now(pytz.utc).astimezone(EASTERN).strftime(
                                         "%Y-%m-%d %H:%M:%S"),
                 "instrument":       instr,
@@ -557,6 +1091,8 @@ def _run_scan_cycle(compliance, trade_manager, paper_mode, scan_count, instrumen
                     skip_reason="Price %.2f gap %+.1fpts from FVG %.2f" % (
                         _preflight_price, _gap, _preflight_entry),
                 )
+                update_signal_outcome(DB_PATH, _pending_sid_sweep, "STALE_FVG",
+                                      rec.get("skip_reason", ""))
                 continue
 
         ai = get_ai_decision(signal_package)
@@ -583,6 +1119,10 @@ def _run_scan_cycle(compliance, trade_manager, paper_mode, scan_count, instrumen
                 rec.update(stage="AI_NOGO",
                            skip_reason="AI=%s conf=%d (timing — retry): %s" % (
                                ai["decision"], ai["confidence"], _reasoning[:80]))
+                update_signal_outcome(DB_PATH, _pending_sid_sweep, ai["decision"],
+                                      rec.get("skip_reason", ""),
+                                      ai_confidence=ai.get("confidence"),
+                                      ai_reasoning=_reasoning[:500])
             else:
                 if ai_nogo_setups is not None:
                     ai_nogo_setups[ai_fp] = time.time() + 1800  # 30-min TTL
@@ -592,6 +1132,10 @@ def _run_scan_cycle(compliance, trade_manager, paper_mode, scan_count, instrumen
                 rec.update(stage="AI_NOGO",
                            skip_reason="AI=%s conf=%d (structural — 30min block): %s" % (
                                ai["decision"], ai["confidence"], _reasoning[:80]))
+                update_signal_outcome(DB_PATH, _pending_sid_sweep, ai["decision"],
+                                      rec.get("skip_reason", ""),
+                                      ai_confidence=ai.get("confidence"),
+                                      ai_reasoning=_reasoning[:500])
             continue
 
         if ai["confidence"] < AI_CONFIDENCE_THRESHOLD * 100:
@@ -599,12 +1143,18 @@ def _run_scan_cycle(compliance, trade_manager, paper_mode, scan_count, instrumen
             rec.update(stage="LOW_CONFIDENCE",
                        skip_reason="AI conf=%d < threshold %d" % (
                            ai["confidence"], int(AI_CONFIDENCE_THRESHOLD * 100)))
+            update_signal_outcome(DB_PATH, _pending_sid_sweep, "LOW_CONFIDENCE",
+                                  rec.get("skip_reason", ""),
+                                  ai_confidence=ai.get("confidence"),
+                                  ai_reasoning=str(ai.get("reasoning", ""))[:500])
             continue
 
         # RISK CALCULATION — use pre-mutation snapshot (Fix 1c)
         entry_fvg = _entry_fvg_snap
         if not entry_fvg.get("found"):
             rec.update(stage="NO_FVG", skip_reason="No valid FVG entry point")
+            update_signal_outcome(DB_PATH, _pending_sid_sweep, "NO_FVG",
+                                  rec.get("skip_reason", ""))
             continue
 
         # Fix 1a: direction from sweep before any risk calc — never infer from stop position
@@ -625,6 +1175,8 @@ def _run_scan_cycle(compliance, trade_manager, paper_mode, scan_count, instrumen
             rec.update(stage="ENTRY_GAP_TOO_WIDE",
                        skip_reason="live %.2f is %.1f pts from FVG %.2f (max %.1fpt)" % (
                            _live_price, _entry_gap, _fvg_entry, _max_gap))
+            update_signal_outcome(DB_PATH, _pending_sid_sweep, "ENTRY_GAP_TOO_WIDE",
+                                  rec.get("skip_reason", ""))
             continue
 
         risk = calculate_position_size(
@@ -644,7 +1196,7 @@ def _run_scan_cycle(compliance, trade_manager, paper_mode, scan_count, instrumen
                 float(entry_fvg.get("entry_price", 0)) - float(entry_fvg.get("stop_loss", 0))
             )
             _cap_check = (
-                min(float(MAX_STOP_POINTS), max(20.0, _atr_now * 0.6))
+                min(float(MAX_STOP_POINTS), max(25.0, _atr_now * 0.6))
                 if _atr_now > 0 else float(MAX_STOP_POINTS)
             )
             if _stop_dist_check > _cap_check:
@@ -657,6 +1209,8 @@ def _run_scan_cycle(compliance, trade_manager, paper_mode, scan_count, instrumen
                 )
             else:
                 rec.update(stage="NO_FVG", skip_reason="Risk calc returned 0 contracts")
+            update_signal_outcome(DB_PATH, _pending_sid_sweep, rec.get("stage", ""),
+                                  rec.get("skip_reason", ""))
             continue
 
         # DEDUP — 4-tuple with rounded prices prevents tick-move bypass (Fix 3 Python side)
@@ -669,6 +1223,8 @@ def _run_scan_cycle(compliance, trade_manager, paper_mode, scan_count, instrumen
             rec.update(stage="DUPLICATE_SETUP",
                        skip_reason="Already entered %s %s @ %.1f this session" % (
                            instr, direction, _ep_rounded))
+            update_signal_outcome(DB_PATH, _pending_sid_sweep, "DUPLICATE_SETUP",
+                                  rec.get("skip_reason", ""))
             continue
 
         actlog("Position sized: %dx %s %s @ %.0f" % (
@@ -688,14 +1244,82 @@ def _run_scan_cycle(compliance, trade_manager, paper_mode, scan_count, instrumen
             tp2=risk["tp2_price"],
             tp3=risk["tp3_price"],
             paper_trading=paper_mode,
+            instrument=instr,
             atr_m5=tech.get("atr_m5", 0),
         )
+
+        if signal.get("status") == "BLACKOUT":
+            # A previous PENDING_NT8 signal is still in the async poll window.
+            # Skip this scan iteration -- don't blacklist the fingerprint.
+            log.info("Bridge blackout — previous NT8 signal still pending; skip this cycle")
+            rec.update(stage="BRIDGE_BLACKOUT",
+                       skip_reason="Previous PENDING_NT8 signal still resolving")
+            # v12 item 4: AI said GO -- preserve that decision so the digest
+            # can count this as a lost GO, not as if the AI rejected.
+            update_signal_outcome(DB_PATH, _pending_sid_sweep, "GO",
+                                  "LOST_GO|BRIDGE_BLACKOUT: " + rec.get("skip_reason", ""),
+                                  ai_confidence=ai.get("confidence"),
+                                  ai_reasoning=str(ai.get("reasoning", ""))[:500],
+                                  trade_taken=0)
+            continue
+
+        if signal.get("status") == "PENDING_NT8":
+            # Sync handshake timed out -- pending.txt left in place and the
+            # bridge poller will resolve the late ack. Hold the trade context
+            # so the on_filled callback can write the DB row when (if) it
+            # comes in. DO NOT blacklist the fingerprint yet.
+            log.warning("NT8 sync timeout for %s — handing to async poller", signal["signal_id"])
+            actlog("NT8 sync timeout — async poll engaged for up to %ds" % (
+                __import__("config").NT8_FILL_POLL_SECS))
+            _register_nt8_async_poll(signal, {
+                "db_path":          DB_PATH,
+                "signal_source":    "SWEEP",
+                "instr":            instr,
+                "direction":        direction,
+                "contracts":        risk["contracts"],
+                "entry_price":      entry_fvg["entry_price"],
+                "stop_loss":        entry_fvg["stop_loss"],
+                "tp1":              risk["tp1_price"],
+                "tp2":              risk["tp2_price"],
+                "tp3":              risk["tp3_price"],
+                "confluence_score": confluence["total_score"],
+                "grade":            confluence["grade"],
+                "ai_decision":      ai["decision"],
+                "ai_confidence":    ai["confidence"],
+                "ai_reasoning":     str(ai.get("reasoning", "")),
+                "pattern_type":     setup.get("sweep", {}).get("type", None),
+                "session":          session_info.get("zone_name", "NY_OPEN"),
+                "vwap_distance":    tech.get("vwap_distance", None),
+                "market_regime":    tech.get("market_regime", None),
+                "paper_trading":    paper_mode,
+                "atr_m5":           tech.get("atr_m5", None),
+                "fingerprint":      setup_fp,
+                "taken_setups":     taken_setups,
+                "signals_dir":      os.path.join(PROJECT_ROOT, "shared", "signals"),
+            })
+            rec.update(stage="PENDING_NT8",
+                       skip_reason="NT8 sync timeout — async poll active")
+            # v12 item 4: GO sent to bridge but no ack yet. Preserve GO so a
+            # subsequent ack failure shows up as a lost GO instead of being
+            # masked as PENDING_NT8 forever in the DB.
+            update_signal_outcome(DB_PATH, _pending_sid_sweep, "GO",
+                                  "LOST_GO|PENDING_NT8: " + rec.get("skip_reason", ""),
+                                  ai_confidence=ai.get("confidence"),
+                                  ai_reasoning=str(ai.get("reasoning", ""))[:500],
+                                  trade_taken=0)
+            continue
 
         if signal.get("status") == "ERROR":
             err = signal.get("error", "Unknown execution error")
             log.error("Execution error for %s %s: %s", instr, direction, err)
             rec.update(stage="EXECUTION_ERROR", skip_reason=err)
             actlog("Execution error — %s %s: %s" % (instr, direction, err))
+            # v12 item 4: AI said GO, execution failed -- record as lost GO.
+            update_signal_outcome(DB_PATH, _pending_sid_sweep, "GO",
+                                  "LOST_GO|EXECUTION_ERROR: " + err,
+                                  ai_confidence=ai.get("confidence"),
+                                  ai_reasoning=str(ai.get("reasoning", ""))[:500],
+                                  trade_taken=0)
             continue
 
         actlog("Signal sent to NT8 — waiting for fill")
@@ -742,6 +1366,29 @@ def _run_scan_cycle(compliance, trade_manager, paper_mode, scan_count, instrumen
         except Exception as _log_err:
             log.error("log_trade_open FAILED — trade not recorded in DB: %s", str(_log_err))
             actlog("DB ERROR: trade not logged — %s" % str(_log_err))
+
+        update_signal_outcome(DB_PATH, _pending_sid_sweep, ai["decision"], "TRADE_TAKEN",
+                              ai_confidence=ai.get("confidence"),
+                              ai_reasoning=str(ai.get("reasoning", ""))[:500],
+                              trade_taken=1)
+
+        try:
+            from execution.fill_tracker import log_entry_fill as _log_fill
+            _log_fill(
+                DB_PATH,
+                signal_id=signal["signal_id"],
+                intended_price=entry_fvg["entry_price"],
+                actual_fill=fill_price,
+                instrument=instr,
+                direction=direction,
+                contracts=risk["contracts"],
+                session=session_info.get("zone_name", "NY_OPEN"),
+                signal_source="SWEEP",
+                atr_m5=tech.get("atr_m5", None),
+                fill_time=datetime.now(pytz.utc).astimezone(EASTERN).strftime("%Y-%m-%d %H:%M:%S"),
+            )
+        except Exception as _fill_err:
+            log.warning("log_entry_fill (SWEEP) failed (non-fatal): %s", str(_fill_err))
 
         try:
             from monitoring.trade_journal import log_trade as _journal_log
@@ -818,6 +1465,122 @@ def _run_scan_cycle(compliance, trade_manager, paper_mode, scan_count, instrumen
     return False, "BELOW_THRESHOLD", rec
 
 
+_onbar_alert_state = {
+    # inst -> last epoch we emitted a console warning (throttle to 60s)
+    "MNQ": 0.0,
+    "MES": 0.0,
+}
+
+
+def _m5_csv_age(inst):
+    """Return age in seconds of the per-instrument M5 candle CSV, or None if missing."""
+    candles_dir = os.path.join(PROJECT_ROOT, "shared", "candles")
+    name = "m5.csv" if inst == "MNQ" else "%s_m5.csv" % inst.lower()
+    path = os.path.join(candles_dir, name)
+    if not os.path.exists(path):
+        return None
+    return time.time() - os.path.getmtime(path)
+
+
+def _check_onbar_liveness():
+    """
+    v12: SESSION-AWARE freeze detector. A "real" freeze requires three things
+    simultaneously:
+      (1) timer-thread heartbeat fresh         (strategy process alive),
+      (2) onbar heartbeat stale                (tick handler not firing), AND
+      (3) M5 candle CSV ALSO updating          (ticks ARE arriving from NT8).
+    If (3) is false, ticks aren't coming in at all -- this is a benign overnight
+    idle, not an orphaned tick handler. Without (3) the v10 detector falsely
+    alarmed for hours overnight when the market was simply quiet.
+
+    Throttled to one warning per minute per instrument. Returns dict of
+    {inst: state_str} so the caller can react if needed.
+    """
+    from config import MES_ENABLED
+    sigs = os.path.join(PROJECT_ROOT, "shared", "signals")
+    now  = time.time()
+    out  = {}
+
+    instruments = ("MNQ", "MES") if MES_ENABLED else ("MNQ",)
+    for inst in instruments:
+        ob_path    = os.path.join(sigs, "onbar_heartbeat_%s.txt" % inst)
+        timer_path = os.path.join(sigs, "strategy_heartbeat_%s.txt" % inst)
+        alert_path = os.path.join(sigs, "onbar_alert_%s.txt" % inst)
+        m5_age     = _m5_csv_age(inst)
+
+        # If neither file exists, strategy is not running on this chart.
+        # Don't alert here -- the bridge-connected check handles that.
+        if not os.path.exists(timer_path):
+            out[inst] = "no_strategy"
+            try:
+                if os.path.exists(alert_path):
+                    os.remove(alert_path)
+            except OSError:
+                pass
+            continue
+
+        # OnBarUpdate heartbeat missing -- could be pre-v10 build or freeze.
+        # We only know it's a freeze if the timer-heartbeat is fresh too.
+        if not os.path.exists(ob_path):
+            timer_age = now - os.path.getmtime(timer_path)
+            if timer_age < 120:
+                # Timer alive but onbar file never written -- v10 not running
+                # OR brand new strategy that hasn't ticked yet. Be quiet about
+                # this for now; the digest will flag it as MISSING.
+                out[inst] = "onbar_missing_timer_fresh"
+            else:
+                out[inst] = "all_dead"
+            continue
+
+        ob_age    = now - os.path.getmtime(ob_path)
+        timer_age = now - os.path.getmtime(timer_path)
+
+        if ob_age > 60 and timer_age < 120:
+            # v12 session-aware gate: only a real freeze if ticks ARE arriving
+            # (M5 CSV fresh) but the tick handler isn't reading them. If the
+            # M5 CSV is also stale, ticks aren't coming in at all -- benign idle
+            # (overnight Globex lull, NT8 disconnected from feed, holiday, etc).
+            if m5_age is None or m5_age > 60:
+                # No ticks -> not a freeze, just quiet. Don't spam the console.
+                out[inst] = "benign_idle"
+                # Clear any stale FROZEN alert so the dashboard stops yelling
+                try:
+                    if os.path.exists(alert_path):
+                        os.remove(alert_path)
+                except OSError:
+                    pass
+                continue
+            # Real freeze: ticks flowing but tick handler isn't.
+            last_warn = _onbar_alert_state.get(inst, 0.0)
+            if now - last_warn >= 60.0:
+                _onbar_alert_state[inst] = now
+                actlog("!!! ONBARUPDATE FROZEN on %s -- %.0fs since last tick (timer heartbeat %.0fs, M5 csv %.0fs)" % (
+                    inst, ob_age, timer_age, m5_age))
+                actlog("!!! Strategy functionally DEAD -- disable + re-enable NinjaKingStrategy on %s chart" % inst)
+                log.error("ONBARUPDATE_FROZEN inst=%s onbar_age=%.0fs timer_age=%.0fs m5_age=%.0fs",
+                          inst, ob_age, timer_age, m5_age)
+                try:
+                    with open(alert_path, "w") as f:
+                        f.write("ONBARUPDATE_FROZEN|%s|onbar_age=%.0fs|timer_age=%.0fs|m5_age=%.0fs|%s\n" % (
+                            inst, ob_age, timer_age, m5_age,
+                            datetime.now(pytz.utc).astimezone(EASTERN).strftime("%Y-%m-%d %H:%M:%S")))
+                except OSError as e:
+                    log.warning("Could not write %s alert file: %s", inst, str(e))
+            out[inst] = "frozen"
+        elif ob_age > 60:
+            out[inst] = "stale_strategy_disabled"
+        else:
+            out[inst] = "ok"
+            # OnBar is alive again -- clear any stale alert file
+            try:
+                if os.path.exists(alert_path):
+                    os.remove(alert_path)
+            except OSError:
+                pass
+
+    return out
+
+
 def _log_closed_trades(closed_trades):
     """Log TP/SL hits from monitor_all_positions return value."""
     for t in closed_trades:
@@ -846,10 +1609,11 @@ def _trading_loop(paper_mode):
     """Shared scan loop for both paper and live modes."""
     from config import DB_PATH, MES_ENABLED
     from execution.mffu_compliance import MFFUCompliance
-    from execution.trade_manager import TradeManager
+    from execution.trade_manager import TradeManager, TradePosition
     from data.nt8_reader import get_candles, get_candles_mes
     from data.session_filter import is_in_kill_zone
     from data.news_filter import is_news_blackout
+    from data.restricted_events import is_restricted_blackout, get_approaching_event, write_flatten_request
     from monitoring.scan_log import append as _log_scan
 
     mode_label = "PAPER TRADING" if paper_mode else "LIVE TRADING"
@@ -868,10 +1632,12 @@ def _trading_loop(paper_mode):
     _trade_date  = datetime.now(pytz.utc).astimezone(EASTERN).strftime("%Y-%m-%d")
 
     # State tracking for kill zone transitions and log throttle
-    _was_in_kill_zone  = False
-    _last_wait_log     = 0.0     # epoch seconds of last standby log
-    _WAIT_LOG_INTERVAL = 300     # 5 minutes between outside-kill-zone standby logs
-    _was_news_blackout = False
+    _was_in_kill_zone        = False
+    _last_wait_log           = 0.0     # epoch seconds of last standby log
+    _WAIT_LOG_INTERVAL       = 300     # 5 minutes between outside-kill-zone standby logs
+    _was_news_blackout       = False
+    _was_restricted_blackout = False
+    _last_flatten_request    = 0.0     # epoch: last time flatten_requested.txt was written
 
     # Startup status block
     try:
@@ -903,6 +1669,45 @@ def _trading_loop(paper_mode):
     try:
         while True:
             scan_count += 1
+
+            # Drain any async fills that completed since the last cycle.
+            # These come from nt8_bridge poller threads that recovered a
+            # late NT8 ack on a PENDING_NT8 signal. We register the position
+            # with the right trade_manager here, on the main thread, so the
+            # subsequent monitor_all_positions call sees it correctly.
+            try:
+                from execution.nt8_bridge import drain_async_fills
+                _async = drain_async_fills()
+                for _f in _async:
+                    _tm = trade_mgr_mnq if _f["instr"] == "MNQ" else trade_mgr_mes
+                    _pos = TradePosition(
+                        ticket=_f["signal_id"],
+                        signal_id=_f["signal_id"],
+                        direction=_f["direction"],
+                        entry_price=_f["fill_price"],
+                        stop_loss=_f["stop_loss"],
+                        tp1=_f["tp1"],
+                        tp2=_f["tp2"],
+                        tp3=_f["tp3"],
+                        contracts=_f["contracts"],
+                        paper_trading=_f["paper_mode"],
+                        session=_f["session"],
+                        instrument=_f["instr"],
+                    )
+                    _tm.add_position(_pos)
+                    actlog("Async fill registered with trade_manager — %s %s x%d @ %.0f" % (
+                        _f["instr"], _f["direction"], _f["contracts"], _f["fill_price"]))
+                    if _f["fingerprint"] is not None:
+                        taken_setups.add(_f["fingerprint"])
+            except Exception as _drain_err:
+                log.warning("Async fill drain error: %s", str(_drain_err))
+
+            # Item 5: live OnBarUpdate freeze detector. Warns loudly if the
+            # tick handler is orphaned (timer heartbeat fresh, onbar dead).
+            try:
+                _check_onbar_liveness()
+            except Exception as _ob_err:
+                log.warning("OnBarUpdate liveness check error: %s", str(_ob_err))
 
             # Midnight reset
             _today = datetime.now(pytz.utc).astimezone(EASTERN).strftime("%Y-%m-%d")
@@ -938,6 +1743,28 @@ def _trading_loop(paper_mode):
                 actlog("News blackout ended — resuming scans")
                 _was_news_blackout = False
 
+            # Restricted event edge detection (TradeDay compliance)
+            r_blocked, r_reason = is_restricted_blackout()
+            if r_blocked and not _was_restricted_blackout:
+                actlog("!!! RESTRICTED EVENT BLACKOUT — %s — no new entries" % r_reason)
+                _was_restricted_blackout = True
+            elif not r_blocked and _was_restricted_blackout:
+                actlog("Restricted event window cleared — resuming")
+                _was_restricted_blackout = False
+
+            # Force-flat: write flatten request if position open and event is approaching
+            _approach = get_approaching_event()
+            if _approach is not None:
+                _r_name, _r_time, _r_mins = _approach
+                _has_open = (trade_mgr_mnq.get_open_count() > 0 or
+                             (MES_ENABLED and trade_mgr_mes.get_open_count() > 0))
+                _now_epoch = time.time()
+                if _has_open and _now_epoch - _last_flatten_request >= 60:
+                    write_flatten_request()
+                    actlog("!!! FORCE-FLAT: %s in %.0f min — flatten_requested.txt written — NT8 will close position" % (
+                        _r_name, _r_mins))
+                    _last_flatten_request = _now_epoch
+
             # Monitor MNQ open positions
             if trade_mgr_mnq.get_open_count() > 0:
                 try:
@@ -966,6 +1793,17 @@ def _trading_loop(paper_mode):
                         _log_closed_trades(closed_mes)
                 except Exception as e:
                     log.warning("MES position monitor error: %s", str(e))
+
+            # Combined position cap (unattended overnight safety)
+            from config import MAX_COMBINED_POSITIONS as _MAX_CP
+            _combined_open = trade_mgr_mnq.get_open_count() + (
+                trade_mgr_mes.get_open_count() if MES_ENABLED else 0)
+            if _combined_open >= _MAX_CP:
+                if now_in_kz:
+                    log.debug("COMBINED_POS_CAP: %d/%d positions open — skipping scan cycle",
+                              _combined_open, _MAX_CP)
+                time.sleep(10)
+                continue
 
             # Per-cycle kill zone status lines (one per instrument, every 10s)
             zone_display = zone_name.replace("_", " ")
@@ -1029,54 +1867,90 @@ def paper_trading_loop():
 
 
 def live_trading_loop():
-    from config import PAPER_TRADING
+    from config import PAPER_TRADING, PROP_FIRM_ACCOUNT, MES_ENABLED
+    from data.nt8_reader import is_bridge_connected, is_mes_bridge_connected
 
     if PAPER_TRADING:
         actlog("ERROR — LIVE mode requested but PAPER_TRADING = True in config.py")
         actlog("Set PAPER_TRADING = False when ready for TradeDay evaluation")
         return
 
-    actlog("LIVE TRADING MODE -- real orders will be placed on TradeDay account")
-    actlog("Make sure NinjaTrader 8 is running and connected to Rithmic")
+    actlog("LIVE TRADING MODE -- running startup self-check (unattended-safe)")
 
+    _startup_ok = True
+
+    # ── 1. Account number verification ──────────────────────────────────────
+    if not PROP_FIRM_ACCOUNT or not PROP_FIRM_ACCOUNT.upper().startswith("ELTDEN"):
+        print("")
+        print("  " + "=" * 60)
+        print("  HARD STOP: PROP_FIRM_ACCOUNT is not set to an ELTDEN account.")
+        print("  Current value: %r" % PROP_FIRM_ACCOUNT)
+        print("  Set the correct TradeDay account ID in config.py before starting.")
+        print("  " + "=" * 60)
+        _startup_ok = False
+    else:
+        actlog("Account verified — %s" % PROP_FIRM_ACCOUNT)
+
+    # ── 2. NT8 strategy heartbeat ────────────────────────────────────────────
     hb_ok, hb_msg = _check_strategy_heartbeat()
     if not hb_ok:
         print("")
         print("  " + "=" * 60)
-        print("  WARNING: NT8 Strategy heartbeat not detected!")
-        print("  " + "=" * 60)
+        print("  HARD STOP: NT8 Strategy heartbeat not detected!")
         print("  %s" % hb_msg)
         print("")
-        print("  Make sure NinjaKingStrategy is ENABLED on both")
-        print("  MNQ and MES charts in NinjaTrader 8.")
-        print("")
-        print("  Steps to fix:")
+        print("  Fix:")
         print("    1. Open NinjaTrader 8")
-        print("    2. Right-click the MNQ M5 chart")
-        print("    3. Strategies > NinjaKingStrategy > Enable")
-        print("    4. Repeat for MES M5 chart if using MES")
-        print("    5. Wait 30 seconds for heartbeat to appear")
+        print("    2. Right-click the MNQ M5 chart → Strategies → NinjaKingStrategy → Enable")
+        print("    3. Repeat for MES M5 chart")
+        print("    4. Wait 30 seconds, then restart NinjaKing")
         print("  " + "=" * 60)
-        print("")
-        try:
-            input("  Press Enter to continue anyway, or Ctrl+C to fix NT8 first: ")
-        except (KeyboardInterrupt, EOFError):
-            actlog("Cancelled — fix NT8 strategy and restart")
-            return
+        _startup_ok = False
     else:
-        actlog("NT8 Strategy heartbeat OK — %s" % hb_msg)
+        actlog("NT8 heartbeat OK — %s" % hb_msg)
 
-    confirm = input("  Type CONFIRM to proceed: ").strip()
+    # ── 3. Candle freshness (M5 data from NT8 bridge) ────────────────────────
+    mnq_live = is_bridge_connected(instrument="MNQ")
+    mes_live = is_mes_bridge_connected() if MES_ENABLED else True
+    if not mnq_live or not mes_live:
+        stale = []
+        if not mnq_live:
+            stale.append("MNQ")
+        if MES_ENABLED and not mes_live:
+            stale.append("MES")
+        print("")
+        print("  " + "=" * 60)
+        print("  HARD STOP: NT8 bridge candles are stale or missing for: %s" % ", ".join(stale))
+        print("  M5 CSV was not updated in the last 10 minutes.")
+        print("")
+        print("  Fix:")
+        print("    1. Confirm NinjaKingBridge indicator is active on the %s chart(s)" % "/".join(stale))
+        print("    2. Confirm NinjaTrader 8 is connected to CQG/Rithmic and market is open")
+        print("    3. Restart NinjaKing after confirming candles are streaming")
+        print("  " + "=" * 60)
+        _startup_ok = False
+    else:
+        actlog("NT8 bridge candles fresh — MNQ OK%s" % (" / MES OK" if MES_ENABLED else ""))
+
+    if not _startup_ok:
+        print("")
+        actlog("STARTUP BLOCKED — fix the issues above and restart NinjaKing")
+        return
+
+    confirm = input("\n  All checks passed. Type CONFIRM to start live trading: ").strip()
     if confirm != "CONFIRM":
         actlog("Cancelled")
         return
 
-    # Clean up stale signal files from any previous crashed session
+    # Clean up stale signal files from any previous crashed session.
+    # v12: pending paths are per-instrument (pending_MNQ.txt, pending_MES.txt),
+    # legacy "pending.txt" is removed too in case an old v10/v11 install left one.
     try:
         import os as _os
         from config import BASE_DIR as _BASE_DIR
         _sig_dir = _os.path.join(_BASE_DIR, "shared", "signals")
-        for _stale in ("pending.txt", "filled.txt"):
+        _stale_names = ("pending.txt", "pending_MNQ.txt", "pending_MES.txt", "filled.txt")
+        for _stale in _stale_names:
             _stale_path = _os.path.join(_sig_dir, _stale)
             if _os.path.exists(_stale_path):
                 _os.remove(_stale_path)

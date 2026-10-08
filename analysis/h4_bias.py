@@ -179,8 +179,12 @@ def calculate_h4_bias(df_h4, tech_context):
 
         # ----------------------------------------------------------
         # 5. Technical confirmation from tech_context
+        # ema_aligned is now direction-aware: True only when EMAs are
+        # stacked in the SAME direction as bias.  The raw tech_context
+        # flag is direction-agnostic and must not be used here.
         # ----------------------------------------------------------
-        ema_aligned = tech_context.get("ema_aligned", False)
+        from analysis.technical_indicators import get_directional_ema_aligned
+        ema_aligned = get_directional_ema_aligned(tech_context, bias)
         rsi_bullish = tech_context.get("rsi_bullish", True)
 
         result["ema_aligned"] = ema_aligned

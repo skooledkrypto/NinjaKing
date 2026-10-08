@@ -1,0 +1,83 @@
+
+==================================================================
+  N I N J A K I N G  --  Post-Session Digest  --  2026-07-07
+  Generated: 2026-07-07 13:35:22 EDT
+==================================================================
+
+================================================================
+  SLIPPAGE                              (intended vs actual fill)
+================================================================
+  No fills today — slippage N/A
+
+  --- Running totals (all fills in fill_log) ---
+  Total fills: 2  Avg slippage: -5.755pt
+  By order type:
+  ENTRY     n=2     avg=-5.755pt  (adverse = positive for LONG, negative for SHORT)
+  By session:
+  NY_OPEN       n=1     avg=+3.120pt
+  PRE_NY        n=1     avg=-14.630pt
+  Calibration: need 20+ entry fills (2 so far) before anchor comparison
+
+================================================================
+  TRUE EXECUTION COUNTS                                (funnel)
+================================================================
+  A+ setups scored (>= threshold)  : 0
+  AI called (unique setups)         : 0
+  AI NO_GO                          : 0
+    - cached NO_GO (same setup)     : 0
+    - timing cooldown holdoff       : 0
+  AI GO                             : 0
+  LOST GOs (GO -> execution fail)   : 0
+  Signals written to bridge         : 0
+  FILLS CONFIRMED by NT8            : 0
+  >> ZERO setups reached threshold
+
+================================================================
+  PER-TRADE RESULT
+================================================================
+  No closed trades on 2026-07-07
+
+================================================================
+  BALANCE RECONCILIATION
+================================================================
+  Balance source       : account_state DB  (written by MFFUCompliance)
+  Prior session        : 2026-07-06  balance=$53,419.55
+  Today (2026-07-07)  : balance=$53,419.55  daily_pnl=+0.00
+  Balance delta        : +0.00
+  Fills logged (trades DB)  : 0 trade(s)  P&L sum=+0.00 (all legs)
+  Fills logged (NT8 bridge) : 0
+
+  Reconciliation (bot-tracked) : self-consistent -- DB balance delta matches bot-tracked fills
+                                 (see NT8 ground-truth ledger below for the authoritative P&L)
+
+  --- NT8 ground-truth ledger (executions_20260707.log) ---
+  (no execution ledger for this date -- pre-v13 session or no fills)
+
+================================================================
+  EVAL HEALTH                         (TradeDay $50k FastPass)
+================================================================
+  Balance              : $53,419.55
+  DD floor (config)    : $48,000.00  (cushion: +5419.55)
+  EOD trailing floor   : $51,419.55  (ratchets up with balance)
+  Daily P&L            : +0.00
+  Daily kill headroom  : 800.00 before $800 stop
+  Eval P&L (total)     : +3532.50  (45.0% of $7,850.00 target)
+  Days traded          : 2 / 3 required
+  Consistency          : 0.0% of eval P&L from one day (max 45%)
+
+================================================================
+  OVERNIGHT INTEGRITY
+================================================================
+  Heartbeat MNQ   : OK       -- 5s ago
+  Heartbeat MES   : STALE    -- 1290838s old  *** CHECK NT8 ***
+  OnBarUpdate MNQ : OK       -- 1s ago
+  OnBarUpdate MES : STALE    -- 1290922s old (timer also stale -- strategy disabled)
+  NT8 MNQ  pos    : FLAT   (contracts=0   as of 2026-07-07 10:35:21)
+  NT8 MES  pos    : FLAT   (contracts=0   as of 2026-06-22 12:00:00)
+  Flatten requested  : none recorded
+  Restricted events  : none scheduled for 2026-07-07
+  Scan errors        : none
+  NT8 errors         : none logged for 2026-07-07
+  Notable scan stages: H4_NEUTRAL=2231
+
+  [end of digest]

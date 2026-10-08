@@ -1,0 +1,16 @@
+13:50:00 [INFO] Database initialised: C:\Users\conno\NinjaKing\logs\ninjakng.db
+13:50:00 [INFO] Compliance state loaded -- eval_pnl=3532.50 days=2 dd_floor=51419.55
+13:50:00 [INFO] Profitable days loaded from DB: 0 of 5 required
+==============================================================================
+run_multi -- VALIDATED multi-instrument sweep   MODE=PAPER
+==============================================================================
+Exit: 2x wider stop + 3R target (validated cost-robust). Max concurrent: 2. Cap: 1x/inst.
+SIZING SELF-CHECK ($ risk per 1 contract at a 1.0-price stop -- sanity the point_value):
+  MCL  point_value=$100.00     (1.0 move = $100.00/contract)
+  MYM  point_value=$0.50       (1.0 move = $0.50/contract)
+  MGC  point_value=$10.00      (1.0 move = $10.00/contract)
+Journal + daily reflection per instrument. Instruments: MCL, MYM, MGC
+
+[16:50:00 ET] [idle] MCL[FLAT px 78.10 br up] | MYM[FLAT px 52714.00 br up] | MGC[FLAT px 4006.30 br up]
+[16:50:00 ET] POST-SESSION REFLECTION spawned (ALL + per-instrument) -> shared/reports/reflections/
+[16:50:10 ET] STOP flag detected -- shutting down (NT8 keeps managing any open exits).

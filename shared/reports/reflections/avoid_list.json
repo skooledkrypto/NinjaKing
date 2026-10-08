@@ -1,0 +1,56 @@
+{
+  "generated_at": "2026-08-21 14:12:08",
+  "note": "SHADOW ONLY. ai/lessons_gate.py prints an advisory when a live signal matches one of these signatures; it NEVER blocks the trade. Promote a signature to a real filter only after it survives a backtest.",
+  "signatures": [
+    {
+      "signature": "MES|LONG|NY_OPEN|below_vwap|H4_BULL",
+      "n": 2,
+      "wins": 0,
+      "losses": 2,
+      "total_r": -6.98,
+      "total_usd": -885.3,
+      "last_loss": "2026-08-14 11:22:06",
+      "confidence": "shadow-watch"
+    },
+    {
+      "signature": "MES|SHORT|PRE_NY|above_vwap|H4_BEAR",
+      "n": 4,
+      "wins": 0,
+      "losses": 4,
+      "total_r": -4.04,
+      "total_usd": -190.6,
+      "last_loss": "2026-08-21 11:41:34",
+      "confidence": "shadow-watch"
+    },
+    {
+      "signature": "MCL|SHORT|PRE_NY|above_vwap|H4_BEAR",
+      "n": 2,
+      "wins": 0,
+      "losses": 2,
+      "total_r": -2.2,
+      "total_usd": -74.8,
+      "last_loss": "2026-08-06 11:14:21",
+      "confidence": "shadow-watch"
+    },
+    {
+      "signature": "MYM|SHORT|LONDON|above_vwap|H4_BEAR",
+      "n": 2,
+      "wins": 0,
+      "losses": 2,
+      "total_r": -2.04,
+      "total_usd": -164.0,
+      "last_loss": "2026-08-21 07:22:33",
+      "confidence": "shadow-watch"
+    },
+    {
+      "signature": "MCL|LONG|LONDON|below_vwap|H4_BULL",
+      "n": 2,
+      "wins": 0,
+      "losses": 2,
+      "total_r": -1.65,
+      "total_usd": -97.8,
+      "last_loss": "2026-08-13 06:40:23",
+      "confidence": "shadow-watch"
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+======================================================================================================================
+  COST-REALISM SCREEN -- ATR-relative (MNQ-calibrated) vs REAL per-instrument costs
+  SURVIVES = still robust under real spread+slip+commission (t>1.5, totalR>0, folds+ >=66%%)
+======================================================================================================================
+  CL   : ATR-cost[t=+2.36 PF=1.33 exp=+0.20R] -> REAL-cost[t=+0.99 PF=1.13 exp=+0.09R folds+=3/5] | cost=0.25xATR -> COLLAPSES
+  NG   : ATR-cost[t=+2.53 PF=1.35 exp=+0.21R] -> REAL-cost[t=+0.65 PF=1.08 exp=+0.05R folds+=3/5] | cost=0.37xATR -> COLLAPSES
+  HO   : ATR-cost[t=+2.74 PF=1.46 exp=+0.27R] -> REAL-cost[t=+2.69 PF=1.45 exp=+0.27R folds+=4/5] | cost=0.09xATR -> SURVIVES
+  RB   : ATR-cost[t=+1.59 PF=1.26 exp=+0.16R] -> REAL-cost[t=+1.34 PF=1.21 exp=+0.14R folds+=4/5] | cost=0.11xATR -> COLLAPSES
+  ZS   : ATR-cost[t=+3.79 PF=2.06 exp=+0.51R] -> REAL-cost[t=+0.99 PF=1.20 exp=+0.14R folds+=3/5] | cost=0.74xATR -> COLLAPSES
+  ZW   : ATR-cost[t=+2.54 PF=1.69 exp=+0.38R] -> REAL-cost[t=-0.25 PF=0.95 exp=-0.04R folds+=2/5] | cost=0.90xATR -> COLLAPSES
+  ZC   : ATR-cost[t=+2.31 PF=1.78 exp=+0.41R] -> REAL-cost[t=-0.69 PF=0.85 exp=-0.12R folds+=1/5] | cost=1.55xATR -> COLLAPSES
+  ZL   : ATR-cost[t=+2.13 PF=1.49 exp=+0.28R] -> REAL-cost[t=+0.17 PF=1.03 exp=+0.02R folds+=4/5] | cost=0.44xATR -> COLLAPSES
+  YM   : ATR-cost[t=+2.21 PF=1.28 exp=+0.18R] -> REAL-cost[t=+1.51 PF=1.18 exp=+0.12R folds+=5/5] | cost=0.15xATR -> SURVIVES
+  RTY  : ATR-cost[t=+2.48 PF=1.34 exp=+0.21R] -> REAL-cost[t=+1.82 PF=1.24 exp=+0.15R folds+=4/5] | cost=0.16xATR -> SURVIVES
+  ZF   : ATR-cost[t=+3.46 PF=1.97 exp=+0.49R] -> REAL-cost[t=-0.36 PF=0.93 exp=-0.05R folds+=3/5] | cost=1.26xATR -> COLLAPSES
+
+======================================================================================================================
+  SURVIVORS (real candidates -- edge holds under realistic costs):
+    HO    t=+2.69  PF=1.45  exp=+0.27R  cost=0.09xATR
+    RTY   t=+1.82  PF=1.24  exp=+0.15R  cost=0.16xATR
+    YM    t=+1.51  PF=1.18  exp=+0.12R  cost=0.15xATR
+======================================================================================================================

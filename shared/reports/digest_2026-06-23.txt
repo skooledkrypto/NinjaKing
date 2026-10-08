@@ -1,0 +1,134 @@
+
+==================================================================
+  N I N J A K I N G  --  Post-Session Digest  --  2026-06-23
+  Generated: 2026-06-23 12:01:15 EDT
+==================================================================
+
+================================================================
+  SLIPPAGE                              (intended vs actual fill)
+================================================================
+  No fills today — slippage N/A
+
+================================================================
+  TRUE EXECUTION COUNTS                                (funnel)
+================================================================
+  A+ setups scored (>= threshold)  : 59
+  AI called (unique setups)         : 0
+  AI NO_GO                          : 0
+    - cached NO_GO (same setup)     : 0
+    - timing cooldown holdoff       : 0
+  AI GO                             : 0
+  Signals written to bridge         : 0
+  FILLS CONFIRMED by NT8            : 0
+  >> ZERO FILLS -- all A+ setups blocked before bridge write
+
+  A+ Setups (from DB signals):
+  Timestamp (ET)       Inst  Dir   Score    Sess   AI Dec       Conf%      Reason
+  -------------------------------------------------------------------------------------
+  2026-06-23 03:10:08  MNQ   LONG  90       LONDON PENDING      -          AI_PENDING
+  2026-06-23 03:10:18  MNQ   LONG  90       LONDON PENDING      -          AI_PENDING
+  2026-06-23 03:10:28  MNQ   LONG  90       LONDON PENDING      -          AI_PENDING
+  2026-06-23 03:10:38  MNQ   LONG  90       LONDON PENDING      -          AI_PENDING
+  2026-06-23 03:10:48  MNQ   LONG  90       LONDON PENDING      -          AI_PENDING
+  2026-06-23 03:10:58  MNQ   LONG  90       LONDON PENDING      -          AI_PENDING
+  2026-06-23 03:11:08  MNQ   LONG  90       LONDON PENDING      -          AI_PENDING
+  2026-06-23 03:11:18  MNQ   LONG  90       LONDON PENDING      -          AI_PENDING
+  2026-06-23 03:11:28  MNQ   LONG  90       LONDON PENDING      -          AI_PENDING
+  2026-06-23 03:11:38  MNQ   LONG  90       LONDON PENDING      -          AI_PENDING
+  2026-06-23 03:11:48  MNQ   LONG  90       LONDON PENDING      -          AI_PENDING
+  2026-06-23 03:11:58  MNQ   LONG  90       LONDON PENDING      -          AI_PENDING
+  2026-06-23 03:12:08  MNQ   LONG  90       LONDON PENDING      -          AI_PENDING
+  2026-06-23 03:12:18  MNQ   LONG  90       LONDON PENDING      -          AI_PENDING
+  2026-06-23 03:12:28  MNQ   LONG  90       LONDON PENDING      -          AI_PENDING
+  2026-06-23 03:12:38  MNQ   LONG  90       LONDON PENDING      -          AI_PENDING
+  2026-06-23 03:12:48  MNQ   LONG  90       LONDON PENDING      -          AI_PENDING
+  2026-06-23 03:12:58  MNQ   LONG  90       LONDON PENDING      -          AI_PENDING
+  2026-06-23 03:13:09  MNQ   LONG  90       LONDON PENDING      -          AI_PENDING
+  2026-06-23 03:13:19  MNQ   LONG  90       LONDON PENDING      -          AI_PENDING
+  2026-06-23 03:13:29  MNQ   LONG  90       LONDON PENDING      -          AI_PENDING
+  2026-06-23 03:13:39  MNQ   LONG  90       LONDON PENDING      -          AI_PENDING
+  2026-06-23 03:13:49  MNQ   LONG  90       LONDON PENDING      -          AI_PENDING
+  2026-06-23 03:13:59  MNQ   LONG  90       LONDON PENDING      -          AI_PENDING
+  2026-06-23 03:14:09  MNQ   LONG  90       LONDON PENDING      -          AI_PENDING
+  2026-06-23 03:14:19  MNQ   LONG  90       LONDON PENDING      -          AI_PENDING
+  2026-06-23 03:14:29  MNQ   LONG  90       LONDON PENDING      -          AI_PENDING
+  2026-06-23 03:14:39  MNQ   LONG  90       LONDON PENDING      -          AI_PENDING
+  2026-06-23 03:14:49  MNQ   LONG  90       LONDON PENDING      -          AI_PENDING
+  2026-06-23 03:14:59  MNQ   LONG  90       LONDON PENDING      -          AI_PENDING
+  2026-06-23 03:15:09  MNQ   LONG  90       LONDON PENDING      -          AI_PENDING
+  2026-06-23 03:15:19  MNQ   LONG  90       LONDON PENDING      -          AI_PENDING
+  2026-06-23 03:15:29  MNQ   LONG  90       LONDON PENDING      -          AI_PENDING
+  2026-06-23 03:15:39  MNQ   LONG  90       LONDON PENDING      -          AI_PENDING
+  2026-06-23 03:15:49  MNQ   LONG  90       LONDON PENDING      -          AI_PENDING
+  2026-06-23 03:15:59  MNQ   LONG  90       LONDON PENDING      -          AI_PENDING
+  2026-06-23 03:16:09  MNQ   LONG  90       LONDON PENDING      -          AI_PENDING
+  2026-06-23 03:16:20  MNQ   LONG  90       LONDON PENDING      -          AI_PENDING
+  2026-06-23 03:16:30  MNQ   LONG  90       LONDON PENDING      -          AI_PENDING
+  2026-06-23 03:16:40  MNQ   LONG  90       LONDON PENDING      -          AI_PENDING
+  2026-06-23 03:16:50  MNQ   LONG  90       LONDON PENDING      -          AI_PENDING
+  2026-06-23 03:17:00  MNQ   LONG  90       LONDON PENDING      -          AI_PENDING
+  2026-06-23 03:17:10  MNQ   LONG  90       LONDON PENDING      -          AI_PENDING
+  2026-06-23 03:17:20  MNQ   LONG  90       LONDON PENDING      -          AI_PENDING
+  2026-06-23 03:17:30  MNQ   LONG  90       LONDON PENDING      -          AI_PENDING
+  2026-06-23 03:17:40  MNQ   LONG  90       LONDON PENDING      -          AI_PENDING
+  2026-06-23 03:17:50  MNQ   LONG  90       LONDON PENDING      -          AI_PENDING
+  2026-06-23 03:18:00  MNQ   LONG  90       LONDON PENDING      -          AI_PENDING
+  2026-06-23 03:18:10  MNQ   LONG  90       LONDON PENDING      -          AI_PENDING
+  2026-06-23 03:18:20  MNQ   LONG  90       LONDON PENDING      -          AI_PENDING
+  2026-06-23 03:18:30  MNQ   LONG  90       LONDON PENDING      -          AI_PENDING
+  2026-06-23 03:18:40  MNQ   LONG  90       LONDON PENDING      -          AI_PENDING
+  2026-06-23 03:18:50  MNQ   LONG  90       LONDON PENDING      -          AI_PENDING
+  2026-06-23 03:19:00  MNQ   LONG  90       LONDON PENDING      -          AI_PENDING
+  2026-06-23 03:19:10  MNQ   LONG  90       LONDON PENDING      -          AI_PENDING
+  2026-06-23 03:19:20  MNQ   LONG  90       LONDON PENDING      -          AI_PENDING
+  2026-06-23 03:19:31  MNQ   LONG  90       LONDON PENDING      -          AI_PENDING
+  2026-06-23 03:19:41  MNQ   LONG  90       LONDON PENDING      -          AI_PENDING
+  2026-06-23 03:19:51  MNQ   LONG  90       LONDON PENDING      -          AI_PENDING
+
+================================================================
+  PER-TRADE RESULT
+================================================================
+  No closed trades on 2026-06-23
+
+================================================================
+  BALANCE RECONCILIATION
+================================================================
+  Balance source       : account_state DB  (written by MFFUCompliance)
+  Prior session        : 2026-06-22  balance=$49,887.05
+  Today (2026-06-23)  : balance=$49,887.05  daily_pnl=+0.00
+  Balance delta        : +0.00
+  Fills logged (trades DB)  : 0 trade(s)  P&L sum=+0.00 (all legs)
+  Fills logged (NT8 bridge) : 0
+
+  Reconciliation       : OK -- balance delta matches fills P&L
+
+================================================================
+  EVAL HEALTH                         (TradeDay $50k FastPass)
+================================================================
+  Balance              : $49,887.05
+  DD floor (config)    : $48,000.00  (cushion: +1887.05)
+  EOD trailing floor   : $48,000.00  (ratchets up with balance)
+  Daily P&L            : +0.00
+  Daily kill headroom  : 800.00 before $800 stop
+  Eval P&L (total)     : +0.00  (0.0% of $3,000.00 target)
+  Days traded          : 1 / 3 required
+  Consistency          : 0.0% of eval P&L from one day (max 45%)
+
+================================================================
+  OVERNIGHT INTEGRITY
+================================================================
+  Heartbeat MNQ   : OK       -- 29s ago
+  Heartbeat MES   : STALE    -- 75591s old  *** CHECK NT8 ***
+  OnBarUpdate MNQ : FROZEN   -- 75s since last tick (timer heartbeat 29s)
+  *** ONBARUPDATE FROZEN ON MNQ -- strategy functionally DEAD, tick handler orphaned ***
+  *** Disable + Re-enable NinjaKingStrategy on the MNQ chart to recover ***
+  OnBarUpdate MES : STALE    -- 75675s old (timer also stale -- strategy disabled)
+  NT8 MNQ  pos    : FLAT   (contracts=0   as of 2026-06-23 09:00:00)
+  NT8 MES  pos    : FLAT   (contracts=0   as of 2026-06-22 12:00:00)
+  Flatten requested  : 2026-06-23 02:44:38
+  Restricted events  : none scheduled for 2026-06-23
+  Scan errors        : none
+  NT8 errors         : log not found -- v8 ran cleanly (log only written on file-write errors)
+  Notable scan stages: H4_NEUTRAL=1793  NO_SETUP=358  STALE_FVG=59
+
+  [end of digest]

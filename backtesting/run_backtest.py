@@ -137,6 +137,7 @@ def _run_with_data(df_m5, df_h1, df_h4, threshold=90):
     try:
         bt.run()
         bt.generate_report()
+        bt.generate_split_report()
     except Exception as e:
         print("  Backtest failed: %s" % str(e))
         import traceback
@@ -244,6 +245,7 @@ def _run(start, end, csv_path=None, label=""):
         bt.load_data()
         bt.run()
         bt.generate_report()
+        bt.generate_split_report()
     except Exception as e:
         print("  Backtest failed: %s" % str(e))
         import traceback

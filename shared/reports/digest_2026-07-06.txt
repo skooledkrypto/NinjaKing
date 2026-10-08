@@ -1,0 +1,102 @@
+
+==================================================================
+  N I N J A K I N G  --  Post-Session Digest  --  2026-07-06
+  Generated: 2026-07-06 12:27:35 EDT
+==================================================================
+
+================================================================
+  SLIPPAGE                              (intended vs actual fill)
+================================================================
+  Signal             Inst  Dir   Type     Intended   Actual     Slip pt   Slip $  
+  --------------------------------------------------------------------------------
+  NK_0F511E0238004   MNQ   SHORT ENTRY    29906.38   29891.75   -14.630   -146.30 
+  NK_CC81293B74CC4   MNQ   SHORT ENTRY    29853.38   29856.50   +3.120    +31.20  
+  --------------------------------------------------------------------------------
+  Session slippage (today)  : -11.510pt   $-115.10
+  Sign: actual − intended.  LONG entry: positive = adverse (paid more).
+        LONG exit:  negative = adverse (received less).
+
+  --- Running totals (all fills in fill_log) ---
+  Total fills: 2  Avg slippage: -5.755pt
+  By order type:
+  ENTRY     n=2     avg=-5.755pt  (adverse = positive for LONG, negative for SHORT)
+  By session:
+  NY_OPEN       n=1     avg=+3.120pt
+  PRE_NY        n=1     avg=-14.630pt
+  Calibration: need 20+ entry fills (2 so far) before anchor comparison
+
+================================================================
+  TRUE EXECUTION COUNTS                                (funnel)
+================================================================
+  A+ setups scored (>= threshold)  : 39
+  AI called (unique setups)         : 6
+  AI NO_GO                          : 4
+    - cached NO_GO (same setup)     : 48
+    - timing cooldown holdoff       : 57
+  AI GO                             : 2
+  LOST GOs (GO -> execution fail)   : 1
+  Signals written to bridge         : 2
+  FILLS CONFIRMED by NT8            : 0
+  >> ZERO FILLS -- all A+ setups blocked before bridge write
+
+  A+ Setups (from scan log):
+  Time ET  Session  Inst  Dir   Score  AI       Conf    Stage
+  ---------------------------------------------------------------------------
+  03:29:59 LONDON   ?     N/A   92     NO_GO    72      AI_NOGO
+  08:30:01 PRE_NY   MNQ   SHORT 100    GO       88      TRADE_TAKEN
+  08:30:47 PRE_NY   MNQ   SHORT 100    NO_GO    72      AI_NOGO
+  08:35:54 PRE_NY   MNQ   SHORT 92     NO_GO    72      AI_NOGO
+  09:30:24 NY_OPEN  MNQ   SHORT 90     GO       82      TRADE_TAKEN
+  09:30:40 NY_OPEN  ?     N/A   90     NO_GO    72      AI_NOGO
+
+================================================================
+  PER-TRADE RESULT
+================================================================
+  Inst  Dir   Session  Entry $    Exit $     Stop $     Exit Reason  P&L $     Legs   Outcome Hold  
+  -----------------------------------------------------------------------------------------------
+  MNQ   SHORT PRE_NY   29891.75   29915.00   29912.82   STOP_LOSS    -232.50   -      LOSS    9m    
+  MNQ   SHORT NY_OPEN  29856.50   29925.75   29864.33   BREAKEVEN    -514.00   TP1    LOSS    4m    
+  -----------------------------------------------------------------------------------------------
+  2 trade(s)  0W / 2L / 0BE / 0PW  WR: 0.0%  Total P&L: $-746.50
+  (W=WIN  L=LOSS  BE=breakeven no TP  PW=PARTIAL_WIN TP hit then stopped)
+
+================================================================
+  BALANCE RECONCILIATION
+================================================================
+  Balance source       : account_state DB  (written by MFFUCompliance)
+  Prior session        : 2026-07-01  balance=$49,887.05
+  Today (2026-07-06)  : balance=$49,140.55  daily_pnl=-746.50
+  Balance delta        : -746.50
+  Fills logged (trades DB)  : 2 trade(s)  P&L sum=-746.50 (all legs)
+  Fills logged (NT8 bridge) : 0
+
+  Reconciliation       : OK -- balance delta matches fills P&L
+
+================================================================
+  EVAL HEALTH                         (TradeDay $50k FastPass)
+================================================================
+  Balance              : $49,140.55
+  DD floor (config)    : $48,000.00  (cushion: +1140.55)
+  EOD trailing floor   : $48,000.00  (ratchets up with balance)
+  Daily P&L            : -746.50
+  Daily kill headroom  : 53.50 before $800 stop
+  Eval P&L (total)     : -746.50  (-24.9% of $3,000.00 target)
+  Days traded          : 2 / 3 required
+  Consistency          : 0.0% of eval P&L from one day (max 45%)
+
+================================================================
+  OVERNIGHT INTEGRITY
+================================================================
+  Heartbeat MNQ   : OK       -- 7s ago
+  Heartbeat MES   : STALE    -- 1200371s old  *** CHECK NT8 ***
+  OnBarUpdate MNQ : OK       -- 4s ago
+  OnBarUpdate MES : STALE    -- 1200455s old (timer also stale -- strategy disabled)
+  NT8 MNQ  pos    : LONG   (contracts=10  as of 2026-07-06 09:27:31)  *** OVERNIGHT POSITION OPEN ***
+  NT8 MES  pos    : FLAT   (contracts=0   as of 2026-06-22 12:00:00)
+  Flatten requested  : none recorded
+  Restricted events  : none scheduled for 2026-07-06
+  Scan errors        : none
+  NT8 errors         : none logged for 2026-07-06
+  Notable scan stages: AI_NOGO=4  AI_NOGO_CACHED=48  AI_TIMING_COOLDOWN=57  DUPLICATE_SETUP=2  EXECUTION_ERROR=1  NO_SETUP=1909  STALE_FVG=30  TRADE_TAKEN=2
+
+  [end of digest]

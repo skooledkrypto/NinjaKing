@@ -1,0 +1,103 @@
+h4_bias: only 10 H4 bars -- using lookback=2, result less reliable
+h4_bias: only 11 H4 bars -- using lookback=2, result less reliable
+h4_bias: only 12 H4 bars -- using lookback=2, result less reliable
+h4_bias: only 18 H4 bars -- using lookback=2, result less reliable
+h4_bias: only 19 H4 bars -- using lookback=2, result less reliable
+h4_bias: only 20 H4 bars -- using lookback=2, result less reliable
+h4_bias: only 21 H4 bars -- using lookback=2, result less reliable
+h4_bias: only 24 H4 bars -- using lookback=2, result less reliable
+h4_bias: only 25 H4 bars -- using lookback=2, result less reliable
+h4_bias: only 26 H4 bars -- using lookback=2, result less reliable
+h4_bias: only 27 H4 bars -- using lookback=2, result less reliable
+Cleared candidate cache.
+========================================================================
+STALE_FVG GATE RESEARCH
+========================================================================
+
+Loading 16-month NT8 export...
+  M5 bars: 94513 (2025-01-01 15:10:00 to 2026-05-01 19:15:00)
+
+Precomputing indicators for simulator...
+  Precomputing indicators on 94513 M5 bars...
+  Indicators ready. Sample row:
+    {'time': Timestamp('2025-01-07 12:35:00'), 'close': 21741.25, 'ema20': 21741.49618959723, 'atr14': 15.678571428571429, 'rsi14': 49.30719936458139, 'vwap_session': 21736.82622575525, 'tf_h4_bullish': False, 'tf_h4_bearish': False}
+
+Scanning all M5 bars for A+ candidates (full production pipeline)...
+  scan 5% (5000/94513 bars, 27 candidates so far)
+  scan 15% (15000/94513 bars, 140 candidates so far)
+  scan 42% (40000/94513 bars, 364 candidates so far)
+  scan 47% (45000/94513 bars, 389 candidates so far)
+  scan 52% (50000/94513 bars, 410 candidates so far)
+  scan 58% (55000/94513 bars, 433 candidates so far)
+  scan 84% (80000/94513 bars, 729 candidates so far)
+  scan 89% (85000/94513 bars, 785 candidates so far)
+  Cached -> C:\Users\conno\NinjaKing\backtesting\.cache\stale_fvg_candidates.pkl
+  Total A+ candidates found: 904
+  IS: 66159 bars (2025-01-01 15:10:00 to 2025-12-05 16:35:00)
+  OOS: 28354 bars (2025-12-05 16:40:00 to 2026-05-01 19:15:00)
+
+  IS candidates : 587  (11.1 months)
+  OOS candidates: 317  (4.8 months)
+
+========================================================================
+(A) HISTORICAL INCIDENCE
+========================================================================
+
+Bucket              Count    Pct   notes
+--------------------------------------------------------------------
+BUCKET_0_25           488  54.0%   taken by current 25pt gate
+BUCKET_25_40          185  20.5%   rejected -- moderate chase
+BUCKET_40_60          107  11.8%   rejected -- heavy chase
+BUCKET_60_PLUS         63   7.0%   rejected -- extreme chase
+BREAKDOWN              61   6.7%   rejected -- price went the wrong way (gap < -10)
+
+  Rejected by 25pt gate (chase only, excl breakdowns): 39.3%
+  Total rejected (chase + breakdown):                   46.0%
+
+========================================================================
+(B) OUTCOME OF CHASED ENTRIES (simulated at stale live close)
+========================================================================
+
+  Running simulations for each candidate (FVG-entry + stale-entry)...
+
+Outcome per bucket (chased entry at live close, slippage + commission applied):
+
+Bucket             Stale-entry outcome
+----------------------------------------------------------------------------------------
+BUCKET_0_25        n=306  WR=40.2%  PF=0.96  AvgR=-0.03  $-1690  T/mo=19.2
+BUCKET_25_40       n=13  WR=30.8%  PF=0.61  AvgR=-0.26  $-814  T/mo=0.8
+BUCKET_40_60       0 trades
+BUCKET_60_PLUS     0 trades
+BREAKDOWN          n=23  WR=26.1%  PF=0.48  AvgR=-0.38  $-2009  T/mo=1.4
+
+Control: FVG-entry outcomes by bucket (price retraces to plan):
+
+Bucket             FVG-entry outcome
+----------------------------------------------------------------------------------------
+BUCKET_0_25        n=405  WR=70.4%  PF=2.88  AvgR=+0.70  $+43715  T/mo=25.4
+BUCKET_25_40       n=141  WR=87.2%  PF=8.13  AvgR=+1.13  $+27791  T/mo=8.9
+BUCKET_40_60       n=76  WR=98.7%  PF=94.13  AvgR=+1.41  $+19445  T/mo=4.8
+BUCKET_60_PLUS     n=36  WR=97.2%  PF=91.52  AvgR=+1.37  $+7984  T/mo=2.3
+BREAKDOWN          n=2  WR=0.0%  PF=0.00  AvgR=-1.03  $-445  T/mo=0.1
+
+========================================================================
+(C) THRESHOLD COMPARISON — IS / OOS
+========================================================================
+
+Variant        IS                   OOS                 
+----------------------------------------------------------------------------------------
+current        n=273  WR=69.6%  PF=2.89  AvgR=+0.68  $+29571  T/mo=24.6 n=132  WR=72.0%  PF=2.86  AvgR=+0.74  $+14145  T/mo=27.3
+loose          n=281  WR=68.7%  PF=2.75  AvgR=+0.66  $+29347  T/mo=25.3 n=137  WR=70.1%  PF=2.59  AvgR=+0.69  $+13554  T/mo=28.3
+atr_scaled     n=278  WR=69.1%  PF=2.81  AvgR=+0.67  $+29484  T/mo=25.1 n=136  WR=70.6%  PF=2.66  AvgR=+0.70  $+13784  T/mo=28.1
+
+Threshold sweep (gap cap in pts), OOS:
+Cap        OOS
+----------------------------------------------------------------------
+25pt       n=132  WR=72.0%  PF=2.86  AvgR=+0.74  $+14145  T/mo=27.3
+30pt       n=137  WR=70.1%  PF=2.59  AvgR=+0.69  $+13554  T/mo=28.3
+35pt       n=137  WR=70.1%  PF=2.59  AvgR=+0.69  $+13554  T/mo=28.3
+40pt       n=137  WR=70.1%  PF=2.59  AvgR=+0.69  $+13554  T/mo=28.3
+50pt       n=137  WR=70.1%  PF=2.59  AvgR=+0.69  $+13554  T/mo=28.3
+
+JSON written: C:\Users\conno\NinjaKing\shared\reports\stale_fvg_research.json
+Markdown written: C:\Users\conno\NinjaKing\shared\reports\stale_fvg_research.md

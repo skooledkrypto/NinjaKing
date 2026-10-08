@@ -1,0 +1,24 @@
+========================================================================================================
+  EXIT-VALIDATION: sweep with stop=2.0x base, target=3.0R, REAL costs, 5-fold walk-forward
+  (a-priori config, not grid-selected). ROBUST = n>=40, folds+ >=66%%, totalR>0, t>1.5
+========================================================================================================
+  CL   : n=353  WR=39.4% | WF pooled[PF=1.39 exp=+0.25R t=+2.47 folds+=3/5] -> ROBUST
+  NG   : n=372  WR=39.0% | WF pooled[PF=1.43 exp=+0.28R t=+2.77 folds+=4/5] -> ROBUST
+  HO   : n=270  WR=41.5% | WF pooled[PF=1.85 exp=+0.51R t=+4.08 folds+=5/5] -> ROBUST
+  RB   : n=249  WR=35.3% | WF pooled[PF=1.22 exp=+0.14R t=+1.20 folds+=4/5] -> reject
+  ZS   : n=145  WR=39.3% | WF pooled[PF=1.21 exp=+0.14R t=+0.92 folds+=2/5] -> reject
+  ZC   : n=86   WR=44.2% | WF pooled[PF=0.88 exp=-0.08R t=-0.46 folds+=2/5] -> reject
+  ZW   : n=121  WR=38.0% | WF pooled[PF=1.09 exp=+0.07R t=+0.41 folds+=3/5] -> reject
+  ZL   : n=150  WR=34.0% | WF pooled[PF=1.18 exp=+0.13R t=+0.83 folds+=3/5] -> reject
+  YM   : n=412  WR=39.1% | WF pooled[PF=1.57 exp=+0.35R t=+3.64 folds+=4/5] -> ROBUST
+  RTY  : n=374  WR=37.2% | WF pooled[PF=1.25 exp=+0.16R t=+1.72 folds+=4/5] -> ROBUST
+  ZF   : n=134  WR=41.0% | WF pooled[PF=1.29 exp=+0.19R t=+1.18 folds+=3/5] -> reject
+
+========================================================================================================
+  ROBUST under wider-stop/3R + real costs (revived + real candidates):
+    HO   t=+4.08 PF=1.85 exp=+0.51R folds+=5/5 n=270
+    YM   t=+3.64 PF=1.57 exp=+0.35R folds+=4/5 n=412
+    NG   t=+2.77 PF=1.43 exp=+0.28R folds+=4/5 n=372
+    CL   t=+2.47 PF=1.39 exp=+0.25R folds+=3/5 n=353
+    RTY  t=+1.72 PF=1.25 exp=+0.16R folds+=4/5 n=374
+========================================================================================================
